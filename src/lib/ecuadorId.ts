@@ -1,9 +1,12 @@
-/** Valida cédula ecuatoriana: 10 dígitos, provincia 01-24, dígito verificador Módulo 10. */
+/**
+ * Valida cédula ecuatoriana: 10 dígitos, provincia 01-24 o 30 (ecuatorianos
+ * registrados en el exterior), dígito verificador Módulo 10.
+ */
 export function isValidCedula(id: string): boolean {
   if (!/^\d{10}$/.test(id)) return false;
 
   const province = parseInt(id.substring(0, 2), 10);
-  if (province < 1 || province > 24) return false;
+  if ((province < 1 || province > 24) && province !== 30) return false;
 
   const thirdDigit = parseInt(id[2], 10);
   if (thirdDigit <= 5) {

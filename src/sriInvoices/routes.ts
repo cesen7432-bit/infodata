@@ -14,8 +14,11 @@ sriInvoicesRouter.use(requireAuth, requireRole(Role.ADMIN));
 
 // Cada solicitud es un login real contra el SRI con la contraseña del
 // contribuyente — límite bien estricto para no arriesgar que el portal
-// bloquee la cuenta por intentos repetidos.
-const createLimiter = rateLimit({ windowMs: 60 * 60 * 1000, limit: 5, standardHeaders: true, legacyHeaders: false });
+// bloquee la cuenta por intentos repetidos. Bajado de 5 a 2 por hora: con 5
+// alcanzó para que el SRI empezara a exigir reCAPTCHA en "comprobantes
+// recibidos" (ver sriInvoices/search.ts), señal de que ya era demasiado
+// tráfico seguido desde la misma cuenta/IP.
+const createLimiter = rateLimit({ windowMs: 60 * 60 * 1000, limit: 2, standardHeaders: true, legacyHeaders: false });
 
 const periodSchema = z.object({
   year: z.number().int().min(2000).max(2100),

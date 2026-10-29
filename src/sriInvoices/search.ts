@@ -122,6 +122,20 @@ async function clickConsultar(page: Page): Promise<void> {
   // reintenta hasta que el botón vuelva a estar, en vez de fallar de una.
   const button = await page.waitForSelector(CONSULTAR_BUTTON_SELECTOR, { timeout: 15000 }).catch(() => null);
   if (!button) {
+    // El SRI a veces retira "btnConsultarSinRe" y exige reCAPTCHA en su lugar
+    // (probablemente cuando detecta demasiadas consultas seguidas desde la
+    // misma sesión/IP) — sin esto el usuario solo ve "no se encontró el
+    // botón", que no dice nada sobre qué hacer al respecto.
+    const hasCaptcha = await page
+      .evaluate(() => /recaptcha/i.test(document.documentElement.innerHTML))
+      .catch(() => false);
+    if (hasCaptcha) {
+      logger.error("[sri-invoices] el SRI está exigiendo reCAPTCHA para continuar la búsqueda");
+      throw new Error(
+        "El SRI está pidiendo verificación reCAPTCHA para esta cuenta — probablemente por varias consultas seguidas en poco tiempo. Espera unas horas antes de volver a intentar."
+      );
+    }
+
     const formHtml = await page
       .evaluate(() => document.getElementById("frmPrincipal")?.innerHTML.slice(0, 1500) ?? "(sin formulario frmPrincipal)")
       .catch((e) => `(evaluate falló: ${(e as Error).message})`);
