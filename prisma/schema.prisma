@@ -400,6 +400,10 @@ model Session {
   expiresAt DateTime
   revokedAt DateTime?
   createdAt DateTime  @default(now())
+  /// "web" o "extension": la regla de una sola sesión activa se aplica por
+  /// cliente, para que iniciar sesión en la extensión del SRI no cierre la
+  /// sesión de la web (y viceversa).
+  client    String    @default("web")
 
   @@index([userId])
 }
@@ -416,6 +420,8 @@ model MfaChallenge {
   attempts  Int       @default(0)
   usedAt    DateTime?
   createdAt DateTime  @default(now())
+  /// Cliente que pidió el login ("web" | "extension") — la sesión se crea con este valor.
+  client    String    @default("web")
 
   @@index([userId])
 }
@@ -496,6 +502,12 @@ model SriInvoiceJob {
   totalDownloaded Int?
   errorMessage    String?
   resultFilePath  String?
+  /// "SERVER" (robot del worker) o "EXTENSION" (subido por la extensión de
+  /// Chrome/Edge desde el navegador del usuario).
+  origin          String              @default("SERVER")
+  /// Último archivo recibido de la extensión — si deja de llegar (pestaña
+  /// cerrada), el job se da por fallido en vez de quedar "En curso" para siempre.
+  lastActivityAt  DateTime?
 
   createdAt   DateTime  @default(now())
   startedAt   DateTime?

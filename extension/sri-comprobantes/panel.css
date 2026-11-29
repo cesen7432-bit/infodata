@@ -1,0 +1,104 @@
+#infodata-sri-panel {
+  position: fixed;
+  left: 16px;
+  bottom: 16px;
+  z-index: 2147483000;
+  width: 320px;
+  background: #fff;
+  color: #1c2430;
+  border: 1px solid #cfd8e3;
+  border-radius: 10px;
+  box-shadow: 0 8px 28px rgba(16, 38, 64, 0.22);
+  font: 13px/1.45 -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+}
+
+#infodata-sri-panel .idp-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 12px;
+  background: linear-gradient(135deg, #1f4e79, #1e7b6b);
+  color: #fff;
+  border-radius: 10px 10px 0 0;
+}
+
+#infodata-sri-panel .idp-min {
+  margin-left: auto;
+  border: none;
+  background: rgba(255, 255, 255, 0.18);
+  color: #fff;
+  width: 24px;
+  height: 22px;
+  border-radius: 5px;
+  cursor: pointer;
+  font-size: 15px;
+  line-height: 1;
+}
+
+#infodata-sri-panel.idp-collapsed .idp-body {
+  display: none;
+}
+
+#infodata-sri-panel .idp-body {
+  padding: 12px;
+}
+
+#infodata-sri-panel.idp-logged-out .idp-status {
+  color: #8a5a00;
+}
+
+#infodata-sri-panel .idp-status {
+  margin: 0 0 8px;
+  font-weight: 600;
+}
+
+#infodata-sri-panel .idp-progress {
+  height: 6px;
+  background: #e8edf3;
+  border-radius: 4px;
+  overflow: hidden;
+  margin-bottom: 10px;
+}
+
+#infodata-sri-panel .idp-progress > div {
+  height: 100%;
+  width: 0;
+  background: #1e7b6b;
+  transition: width 0.2s;
+}
+
+#infodata-sri-panel .idp-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+#infodata-sri-panel .idp-actions button {
+  border: 1px solid #1e7b6b;
+  background: #fff;
+  color: #1e7b6b;
+  border-radius: 6px;
+  padding: 6px 10px;
+  font-weight: 600;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+#infodata-sri-panel .idp-actions button.idp-open {
+  background: #1e7b6b;
+  color: #fff;
+}
+
+#infodata-sri-panel .idp-actions button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+#infodata-sri-panel .idp-errors {
+  margin: 10px 0 0;
+  padding: 8px;
+  background: #fbe9e7;
+  color: #a12c1f;
+  border-radius: 6px;
+  font-size: 12px;
+}

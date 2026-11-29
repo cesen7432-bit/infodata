@@ -1833,3 +1833,106 @@ ul {
 .row-muted {
   opacity: 0.55;
 }
+
+/* ── Extensión de comprobantes del SRI ───────────────────────── */
+
+.extension-card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  padding: 22px 24px;
+  margin-bottom: 28px;
+}
+
+.extension-card-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+}
+
+.extension-card-head > svg {
+  flex-shrink: 0;
+  color: var(--accent-2);
+  margin-top: 2px;
+}
+
+.extension-card-head h2 {
+  font-size: 1.1rem;
+  margin: 0 0 4px;
+}
+
+.extension-card-head p {
+  margin: 0;
+  color: var(--ink-soft);
+  font-size: 0.88rem;
+}
+
+.extension-card-head .btn {
+  margin-left: auto;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  text-decoration: none;
+}
+
+.extension-steps {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 20px;
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+
+.extension-steps h3 {
+  font-size: 0.9rem;
+  margin: 0 0 8px;
+}
+
+.extension-steps ol {
+  margin: 0;
+  padding-left: 20px;
+  font-size: 0.86rem;
+  color: var(--ink);
+}
+
+.extension-steps li {
+  margin-bottom: 5px;
+}
+
+.extension-steps code {
+  font-family: var(--font-mono);
+  font-size: 0.82rem;
+  background: var(--bg);
+  padding: 1px 5px;
+  border-radius: 4px;
+}
+
+.extension-note {
+  color: var(--ink-soft);
+  font-size: 0.85rem;
+  margin: -4px 0 12px;
+}
+
+@media (max-width: 720px) {
+  .extension-card-head {
+    flex-wrap: wrap;
+  }
+
+  .extension-card-head .btn {
+    margin-left: 0;
+  }
+}
+
+.bulk-job-item-tags {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.pill-origin {
+  background: color-mix(in srgb, var(--accent-2) 14%, transparent);
+  color: var(--accent-2);
+}

@@ -19,6 +19,8 @@ export interface SriInvoiceJobSummary {
   totalFound: number | null;
   totalDownloaded: number | null;
   errorMessage: string | null;
+  /** "SERVER" (robot del servidor) o "EXTENSION" (subido por la extensión de Chrome/Edge). */
+  origin: "SERVER" | "EXTENSION";
   createdAt: string;
   completedAt: string | null;
 }

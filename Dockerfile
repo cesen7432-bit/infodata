@@ -53,6 +53,8 @@ RUN npm ci --omit=dev
 
 COPY --from=builder /app/dist ./dist
 COPY --from=web-builder /web/dist ./web/dist
+# Extensión de Chrome/Edge que la API entrega como .zip (/api/extension/sri-comprobantes.zip).
+COPY extension ./extension
 
 EXPOSE 3000
 CMD ["node", "dist/server.js"]

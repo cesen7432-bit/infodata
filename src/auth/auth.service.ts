@@ -1,7 +1,15 @@
 import { Prisma, User } from "@prisma/client";
 import { prisma } from "../db/prisma";
 import { comparePassword, hashPassword } from "./password";
-import { createSession, generateSessionToken, hashToken, revokeAllSessionsForUser, revokeSession, sessionExpiry } from "./session";
+import {
+  createSession,
+  generateSessionToken,
+  hashToken,
+  revokeAllSessionsForUser,
+  revokeSession,
+  SessionClient,
+  sessionExpiry,
+} from "./session";
 import {
   buildEnrollment,
   decryptSecret,
@@ -44,7 +52,7 @@ export interface SessionResult {
  * autenticador es obligatorio, así que siempre queda un segundo paso —
  * ingresar el código, o vincular la app si el usuario todavía no lo hizo.
  */
-export async function startLogin(email: string, password: string): Promise<LoginStartResult> {
+export async function startLogin(email: string, password: string, client: SessionClient = "web"): Promise<LoginStartResult> {
   const user = await prisma.user.findUnique({ where: { email } });
   if (!user || !user.isActive) throw new InvalidCredentialsError();
 
@@ -53,7 +61,7 @@ export async function startLogin(email: string, password: string): Promise<Login
 
   const mfaToken = generateSessionToken();
   await prisma.mfaChallenge.create({
-    data: { userId: user.id, tokenHash: hashToken(mfaToken), expiresAt: new Date(Date.now() + CHALLENGE_TTL_MS) },
+    data: { userId: user.id, tokenHash: hashToken(mfaToken), expiresAt: new Date(Date.now() + CHALLENGE_TTL_MS), client },
   });
 
   if (user.totpEnabledAt && user.totpSecret) {
@@ -78,7 +86,7 @@ export async function startLogin(email: string, password: string): Promise<Login
  * intentos se cuentan antes de verificar el código, así que como mucho se
  * prueban CHALLENGE_MAX_ATTEMPTS códigos por cada contraseña correcta.
  */
-async function useChallengeAttempt(mfaToken: string): Promise<{ challengeId: string; user: User }> {
+async function useChallengeAttempt(mfaToken: string): Promise<{ challengeId: string; client: SessionClient; user: User }> {
   const tokenHash = hashToken(mfaToken);
   const { count } = await prisma.mfaChallenge.updateMany({
     where: { tokenHash, usedAt: null, expiresAt: { gt: new Date() }, attempts: { lt: CHALLENGE_MAX_ATTEMPTS } },
@@ -88,20 +96,21 @@ async function useChallengeAttempt(mfaToken: string): Promise<{ challengeId: str
 
   const challenge = await prisma.mfaChallenge.findUnique({ where: { tokenHash }, include: { user: true } });
   if (!challenge || !challenge.user.isActive) throw new InvalidMfaChallengeError();
-  return { challengeId: challenge.id, user: challenge.user };
+  return { challengeId: challenge.id, client: challenge.client === "extension" ? "extension" : "web", user: challenge.user };
 }
 
-async function closeChallengeAndCreateSession(challengeId: string, user: User): Promise<SessionResult> {
+async function closeChallengeAndCreateSession(challengeId: string, client: SessionClient, user: User): Promise<SessionResult> {
   const { count } = await prisma.mfaChallenge.updateMany({
     where: { id: challengeId, usedAt: null },
     data: { usedAt: new Date() },
   });
   if (count === 0) throw new InvalidMfaChallengeError();
 
-  // Una sola sesión activa por usuario: un login nuevo tumba cualquier sesión previa.
-  await revokeAllSessionsForUser(user.id);
+  // Una sola sesión activa por usuario y cliente: un login nuevo en la web
+  // cierra la sesión web anterior, pero no la de la extensión (y viceversa).
+  await revokeAllSessionsForUser(user.id, client);
   const token = generateSessionToken();
-  await createSession(user.id, token, sessionExpiry());
+  await createSession(user.id, token, sessionExpiry(), client);
   return { token, role: user.role, email: user.email };
 }
 
@@ -141,13 +150,13 @@ async function replaceBackupCodes(userId: string, tx: Tx = prisma): Promise<stri
 // ── Paso 2: código ──────────────────────────────────────────────────
 
 export async function completeLoginWithCode(mfaToken: string, code: string): Promise<SessionResult> {
-  const { challengeId, user } = await useChallengeAttempt(mfaToken);
+  const { challengeId, client, user } = await useChallengeAttempt(mfaToken);
   if (!user.totpEnabledAt) throw new InvalidMfaChallengeError();
 
   const ok = await verifySecondFactor(user, code);
   if (!ok) throw new InvalidCodeError();
 
-  return closeChallengeAndCreateSession(challengeId, user);
+  return closeChallengeAndCreateSession(challengeId, client, user);
 }
 
 /** Primer login: confirma que la app quedó vinculada (código válido) y la activa. */
@@ -155,7 +164,7 @@ export async function completeEnrollment(
   mfaToken: string,
   code: string
 ): Promise<SessionResult & { backupCodes: string[] }> {
-  const { challengeId, user } = await useChallengeAttempt(mfaToken);
+  const { challengeId, client, user } = await useChallengeAttempt(mfaToken);
   if (user.totpEnabledAt || !user.totpSecret) throw new InvalidMfaChallengeError();
 
   const step = verifyTotp(code, decryptSecret(user.totpSecret));
@@ -166,7 +175,7 @@ export async function completeEnrollment(
     return replaceBackupCodes(user.id, tx);
   });
 
-  const session = await closeChallengeAndCreateSession(challengeId, user);
+  const session = await closeChallengeAndCreateSession(challengeId, client, user);
   return { ...session, backupCodes };
 }
 

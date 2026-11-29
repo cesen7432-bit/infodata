@@ -48,6 +48,8 @@ function handleMfaError(err: unknown, res: Response): boolean {
 const loginSchema = z.object({
   email: z.string().trim().email(),
   password: z.string().min(1),
+  // La extensión del SRI tiene su propia sesión (ver SessionClient).
+  client: z.enum(["web", "extension"]).default("web"),
 });
 
 /**
@@ -66,7 +68,7 @@ authRouter.post(
     }
 
     try {
-      res.json(await startLogin(parsed.data.email, parsed.data.password));
+      res.json(await startLogin(parsed.data.email, parsed.data.password, parsed.data.client));
     } catch (err) {
       if (err instanceof InvalidCredentialsError) {
         res.status(401).json({ error: "Credenciales inválidas" });

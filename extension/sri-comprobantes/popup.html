@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <title>InfoData</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <header>
+      <span class="mark">ID</span>
+      <strong>InfoData</strong>
+      <span class="sub">Comprobantes del SRI</span>
+    </header>
+
+    <main>
+      <!-- Paso 1: correo y contraseña -->
+      <form id="view-login" hidden>
+        <label>
+          Dirección de InfoData
+          <input id="baseUrl" type="url" placeholder="https://servidor/infodata" required />
+        </label>
+        <label>
+          Correo
+          <input id="email" type="email" autocomplete="username" required />
+        </label>
+        <label>
+          Contraseña
+          <input id="password" type="password" autocomplete="current-password" required />
+        </label>
+        <button type="submit">Continuar</button>
+      </form>
+
+      <!-- Paso 2: código del autenticador -->
+      <form id="view-code" hidden>
+        <p>Ingresa el código de 6 dígitos de tu app de autenticación (o un código de respaldo).</p>
+        <label>
+          Código
+          <input id="code" class="code" autocomplete="one-time-code" maxlength="11" placeholder="000000" required />
+        </label>
+        <button type="submit">Ingresar</button>
+        <button type="button" id="back" class="link">Volver</button>
+      </form>
+
+      <!-- Sesión iniciada -->
+      <section id="view-logged" hidden>
+        <p class="ok">Sesión iniciada como <strong id="who"></strong></p>
+        <p id="role-warning" class="warn" hidden>
+          Tu usuario no es administrador: InfoData no aceptará las descargas del SRI. Pide a un administrador que te dé
+          ese rol.
+        </p>
+        <ol>
+          <li>Abre <em>Comprobantes electrónicos recibidos</em> en SRI en línea.</li>
+          <li>Elige el período y pulsa <b>Consultar</b>.</li>
+          <li>La extensión descarga todo y lo sube a tu cuenta.</li>
+        </ol>
+        <button type="button" id="open">Ver mis descargas en InfoData</button>
+        <button type="button" id="logout" class="link">Cerrar sesión</button>
+      </section>
+
+      <p id="error" class="error" hidden></p>
+    </main>
+
+    <script src="config.js"></script>
+    <script src="popup.js"></script>
+  </body>
+</html>

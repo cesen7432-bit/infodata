@@ -1,5 +1,5 @@
 import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
-import { FileArchive, Send } from "lucide-react";
+import { Download, FileArchive, Puzzle, Send } from "lucide-react";
 import { AppHeader } from "../dashboard/components/AppHeader";
 import { ApiError } from "../api/client";
 import {
@@ -39,6 +39,78 @@ function periodLabel(year: number, month: number): string {
   return `${MONTHS[month - 1]} ${year}`;
 }
 
+/** La extensión se descarga con la dirección de este InfoData ya configurada. */
+function extensionZipUrl(): string {
+  const infodataUrl = `${window.location.origin}${import.meta.env.BASE_URL}`.replace(/\/+$/, "");
+  return `${import.meta.env.BASE_URL}api/extension/sri-comprobantes.zip?base=${encodeURIComponent(infodataUrl)}`;
+}
+
+/**
+ * La vía que funciona hoy: el usuario consulta en SRI en línea con su propio
+ * navegador (pasa el reCAPTCHA como cualquier persona) y la extensión baja
+ * todos los XML/RIDE de la tabla y los sube a esta cuenta: aparecen en
+ * "Descargas anteriores" con su .zip.
+ */
+function ExtensionCard() {
+  return (
+    <section className="extension-card">
+      <div className="extension-card-head">
+        <Puzzle size={22} />
+        <div>
+          <h2>Extensión para Chrome / Edge (recomendado)</h2>
+          <p>
+            Consultas en SRI en línea como siempre y, al pulsar <strong>Consultar</strong>, la extensión descarga todos
+            los XML y RIDE y los sube a tu cuenta: aparecen aquí abajo, en <em>Descargas anteriores</em>, con su .zip
+            organizado por fecha de emisión. Tu contraseña del SRI no sale de tu navegador.
+          </p>
+        </div>
+        <a className="btn btn-primary" href={extensionZipUrl()} download>
+          <Download size={16} /> Descargar extensión
+        </a>
+      </div>
+
+      <div className="extension-steps">
+        <div>
+          <h3>Instalación (una sola vez)</h3>
+          <ol>
+            <li>Descarga la extensión y descomprime el .zip en una carpeta que no vayas a borrar.</li>
+            <li>
+              Abre <code>chrome://extensions</code> (en Edge: <code>edge://extensions</code>).
+            </li>
+            <li>
+              Activa el <strong>Modo de desarrollador</strong>.
+            </li>
+            <li>
+              Pulsa <strong>Cargar descomprimida</strong> y elige la carpeta <code>infodata-sri-comprobantes</code>.
+            </li>
+            <li>
+              Pulsa el ícono de la extensión (la pieza de rompecabezas → InfoData) e{" "}
+              <strong>inicia sesión con tu cuenta de InfoData</strong> y el código del autenticador.
+            </li>
+          </ol>
+        </div>
+        <div>
+          <h3>Uso</h3>
+          <ol>
+            <li>
+              En SRI en línea entra a <em>Facturación electrónica → Producción → Consultas → Comprobantes electrónicos
+              recibidos</em>.
+            </li>
+            <li>
+              Elige el período (día <strong>Todos</strong> para el mes completo) y pulsa <strong>Consultar</strong>.
+            </li>
+            <li>
+              La extensión detecta los resultados, recorre todas las páginas y sube cada comprobante. El avance se ve
+              en el panel de InfoData (abajo a la izquierda) y aquí mismo.
+            </li>
+            <li>Repite con otro mes o tipo de comprobante si lo necesitas: cada consulta queda como una descarga.</li>
+          </ol>
+        </div>
+      </div>
+    </section>
+  );
+}
+
 export function SriInvoicesPage() {
   const [jobs, setJobs] = useState<SriInvoiceJobSummary[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -51,6 +123,14 @@ export function SriInvoicesPage() {
   }, []);
 
   useEffect(reloadJobs, [reloadJobs]);
+
+  // Las descargas que sube la extensión aparecen sin recargar la página.
+  useEffect(() => {
+    const id = setInterval(() => {
+      if (document.visibilityState === "visible") reloadJobs();
+    }, 10000);
+    return () => clearInterval(id);
+  }, [reloadJobs]);
 
   return (
     <div className="app-shell">
@@ -70,6 +150,14 @@ export function SriInvoicesPage() {
           </p>
         )}
 
+        <ExtensionCard />
+
+        <h3 className="bulk-subheading">Descarga automática desde el servidor</h3>
+        <p className="extension-note">
+          Actualmente el SRI rechaza esta vía con su verificación reCAPTCHA (&quot;Captcha incorrecta&quot;). Usa la
+          extensión de arriba hasta que eso cambie.
+        </p>
+
         <NewJobForm onCreated={(jobId) => { setSelectedJobId(jobId); reloadJobs(); }} />
 
         <div className="bulk-layout">
@@ -85,7 +173,10 @@ export function SriInvoicesPage() {
                     onClick={() => setSelectedJobId(job.id)}
                   >
                     <span className="bulk-job-item-id">{job.ruc}</span>
-                    <span className={`pill ${STATUS_CLASS[job.status]}`}>{STATUS_LABEL[job.status]}</span>
+                    <span className="bulk-job-item-tags">
+                      <span className={`pill ${STATUS_CLASS[job.status]}`}>{STATUS_LABEL[job.status]}</span>
+                      {job.origin === "EXTENSION" && <span className="pill pill-origin">Extensión</span>}
+                    </span>
                     <span className="fact-time">{new Date(job.createdAt).toLocaleString("es-EC")}</span>
                   </button>
                 </li>
@@ -343,6 +434,8 @@ function JobDetailPanel({ jobId, onSettled }: { jobId: string; onSettled: () => 
 
       <p className="fact-meta">
         Período: {periodLabel(job.periodFromYear, job.periodFromMonth)} — {periodLabel(job.periodToYear, job.periodToMonth)}
+        {" · "}
+        {job.origin === "EXTENSION" ? "Subido desde la extensión" : "Descargado por el servidor"}
       </p>
 
       {job.status === "FAILED" && job.errorMessage && (
@@ -350,6 +443,7 @@ function JobDetailPanel({ jobId, onSettled }: { jobId: string; onSettled: () => 
           {job.errorMessage}
         </p>
       )}
+      {job.status === "COMPLETED" && job.errorMessage && <p className="extension-note">{job.errorMessage}</p>}
     </div>
   );
 }

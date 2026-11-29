@@ -1,0 +1,22 @@
+{
+  "manifest_version": 3,
+  "name": "InfoData – Comprobantes del SRI",
+  "version": "2.0.0",
+  "description": "Al pulsar Consultar en Comprobantes recibidos de SRI en línea, descarga todos los XML y RIDE y los sube a tu cuenta de InfoData.",
+  "permissions": ["storage"],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_title": "InfoData – Comprobantes del SRI",
+    "default_popup": "popup.html"
+  },
+  "content_scripts": [
+    {
+      "matches": ["https://srienlinea.sri.gob.ec/comprobantes-electronicos-internet/*"],
+      "js": ["content.js"],
+      "css": ["panel.css"],
+      "run_at": "document_idle"
+    }
+  ]
+}

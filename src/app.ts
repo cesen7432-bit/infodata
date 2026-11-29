@@ -9,6 +9,7 @@ import { bulkRouter } from "./admin/bulk.routes";
 import { apiKeysRouter } from "./admin/apiKeys.routes";
 import { exportRouter } from "./admin/export.routes";
 import { sriInvoicesRouter } from "./sriInvoices/routes";
+import { sriExtensionRouter } from "./sriInvoices/extension";
 import { logger } from "./lib/logger";
 
 // El build de la SPA (web/dist) vive al mismo nivel que src/ y dist/, así
@@ -36,6 +37,9 @@ app.use(
     limit: 300,
     standardHeaders: true,
     legacyHeaders: false,
+    // La extensión del SRI sube 2 archivos por comprobante (cientos por mes):
+    // con el límite global se cortaría a mitad. Esas rutas ya exigen sesión de admin.
+    skip: (req) => req.path.startsWith("/api/admin/sri-invoices/extension/"),
   })
 );
 
@@ -49,6 +53,7 @@ app.use("/api/admin/api-keys", apiKeysRouter);
 app.use("/api/admin/consulta-masiva", bulkRouter);
 app.use("/api/admin/export", exportRouter);
 app.use("/api/admin/sri-invoices", sriInvoicesRouter);
+app.use("/api/extension", sriExtensionRouter);
 app.use("/api/consulta", consultaRouter);
 
 // Estáticos de la SPA + fallback de rutas de cliente (React Router). Se

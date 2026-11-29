@@ -22,8 +22,15 @@ export function sessionExpiry(): Date {
   return new Date(Date.now() + env.SESSION_TTL_HOURS * 60 * 60 * 1000);
 }
 
-export async function createSession(userId: string, token: string, expiresAt: Date): Promise<void> {
-  await prisma.session.create({ data: { userId, tokenHash: hashToken(token), expiresAt } });
+export type SessionClient = "web" | "extension";
+
+export async function createSession(
+  userId: string,
+  token: string,
+  expiresAt: Date,
+  client: SessionClient = "web"
+): Promise<void> {
+  await prisma.session.create({ data: { userId, tokenHash: hashToken(token), expiresAt, client } });
 }
 
 /** Sesión + usuario en una sola consulta — es la fuente de verdad de requireAuth. */
@@ -48,7 +55,15 @@ export async function revokeSession(token: string): Promise<void> {
   });
 }
 
-/** Cierra todas las sesiones activas de un usuario — al desactivarlo, cambiarle el rol o la contraseña. */
-export async function revokeAllSessionsForUser(userId: string): Promise<void> {
-  await prisma.session.updateMany({ where: { userId, revokedAt: null }, data: { revokedAt: new Date() } });
+/**
+ * Cierra las sesiones activas de un usuario. Sin `client`, todas (al
+ * desactivarlo, cambiarle el rol o la contraseña). Con `client`, solo las de
+ * ese cliente — lo usa el login para mantener "una sesión por cliente" sin
+ * que la extensión y la web se cierren mutuamente.
+ */
+export async function revokeAllSessionsForUser(userId: string, client?: SessionClient): Promise<void> {
+  await prisma.session.updateMany({
+    where: { userId, revokedAt: null, ...(client ? { client } : {}) },
+    data: { revokedAt: new Date() },
+  });
 }

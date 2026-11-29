@@ -67,6 +67,7 @@ export async function listSriInvoiceJobs(requestedById: string) {
       totalFound: true,
       totalDownloaded: true,
       errorMessage: true,
+      origin: true,
       createdAt: true,
       completedAt: true,
     },

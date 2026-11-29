@@ -7,10 +7,14 @@ import { requireAuth, requireRole } from "../auth/auth.middleware";
 import { asyncHandler } from "../lib/asyncHandler";
 import { createSriInvoiceJob, getSriInvoiceJob, listSriInvoiceJobs } from "./service";
 import { DOCUMENT_TYPES, isDocumentTypeCode } from "./types";
+import { expireStaleExtensionJobs, extensionJobsRouter } from "./extensionJobs";
 
 export const sriInvoicesRouter = Router();
 
 sriInvoicesRouter.use(requireAuth, requireRole(Role.ADMIN));
+
+// Subidas de la extensión de Chrome/Edge (ver extensionJobs.ts). Antes de "/:jobId".
+sriInvoicesRouter.use("/extension", extensionJobsRouter);
 
 // Cada solicitud es un login real contra el SRI con la contraseña del
 // contribuyente — límite bien estricto para no arriesgar que el portal
@@ -64,6 +68,7 @@ sriInvoicesRouter.post(
 sriInvoicesRouter.get(
   "/",
   asyncHandler(async (req, res) => {
+    await expireStaleExtensionJobs(req.user!.id);
     res.json(await listSriInvoiceJobs(req.user!.id));
   })
 );
