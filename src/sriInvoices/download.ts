@@ -48,12 +48,12 @@ export async function downloadComprobante(page: Page, row: ComprobanteRow, destD
   await fs.mkdir(destDir, { recursive: true });
 
   const xmlScratch = path.join(scratchRoot, `_scratch-xml-${row.rowIndex}-${Date.now()}`);
-  const xmlFile = await triggerDownload(page, `${TABLE_NAME}:${row.rowIndex}:lnkXml`, xmlScratch);
+  const xmlFile = await triggerDownload(page, row.xmlLinkId ?? `${TABLE_NAME}:${row.rowIndex}:lnkXml`, xmlScratch);
   await fs.rename(xmlFile, path.join(destDir, `${row.claveAcceso}.xml`));
   await fs.rm(xmlScratch, { recursive: true, force: true });
 
   const pdfScratch = path.join(scratchRoot, `_scratch-pdf-${row.rowIndex}-${Date.now()}`);
-  const pdfFile = await triggerDownload(page, `${TABLE_NAME}:${row.rowIndex}:lnkPdf`, pdfScratch);
+  const pdfFile = await triggerDownload(page, row.pdfLinkId ?? `${TABLE_NAME}:${row.rowIndex}:lnkPdf`, pdfScratch);
   await fs.rename(pdfFile, path.join(destDir, `${row.claveAcceso}.pdf`));
   await fs.rm(pdfScratch, { recursive: true, force: true });
 }

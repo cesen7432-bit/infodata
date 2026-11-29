@@ -29,6 +29,9 @@ export interface ComprobanteRow {
   emisorNombre: string;
   fechaEmision: string; // dd/mm/yyyy, tal cual la muestra el SRI
   tipoYSerie: string;
+  /** Ids reales de los links de descarga leídos de la fila (si el portal cambió el patrón de ids). */
+  xmlLinkId?: string;
+  pdfLinkId?: string;
 }
 
 export interface SriInvoiceJobParams {

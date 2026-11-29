@@ -2,187 +2,311 @@ import type { Page } from "puppeteer";
 import { env } from "../config/env";
 import { logger } from "../lib/logger";
 import { submitCredentials } from "./login";
-import { ComprobanteRow, DocumentTypeCode, Period } from "./types";
+import { ComprobanteRow, DOCUMENT_TYPES, DocumentTypeCode, Period } from "./types";
 
-const TABLE_DATA_SELECTOR = '[id="frmPrincipal:tablaCompRecibidos_data"]';
 const PAGE_SIZE = "75"; // el máximo que ofrece el propio selector del paginador
+
+const MONTH_NAMES = [
+  "enero", "febrero", "marzo", "abril", "mayo", "junio",
+  "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre",
+];
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * Error del flujo de búsqueda con un mensaje pensado para el usuario final
+ * (se muestra tal cual en la pantalla de "Comprobantes del SRI").
+ */
+export class SriInvoicesFlowError extends Error {}
 
 /**
  * `page.$` justo después de un `goto` puede reventar con "Protocol error
  * (DOM.describeNode): Cannot find context with specified id" — el sitio
- * encadena su propia redirección apenas dispara "domcontentloaded" (ver
- * comentario del ERR_ABORTED más abajo) y eso destruye el contexto de
- * ejecución a mitad de la consulta. Un reintento con un margen corto le da
- * tiempo a que el frame termine de asentarse.
+ * encadena su propia redirección apenas dispara "domcontentloaded" y eso
+ * destruye el contexto de ejecución a mitad de la consulta. Se reintenta.
  */
-async function isOnLoginForm(page: Page): Promise<boolean> {
+async function safeEvaluate<T>(page: Page, fn: () => Promise<T>, fallback: T): Promise<T> {
   for (let attempt = 1; attempt <= 3; attempt++) {
     try {
-      return !!(await page.$("#usuario"));
-    } catch (err) {
-      if (attempt === 3) throw err;
-      await new Promise((r) => setTimeout(r, 800));
+      return await fn();
+    } catch {
+      if (attempt === 3) return fallback;
+      await sleep(800);
     }
+  }
+  return fallback;
+}
+
+function isOnLoginForm(page: Page): Promise<boolean> {
+  return safeEvaluate(page, async () => !!(await page.$("#usuario")), false);
+}
+
+// ── Detección del formulario por contenido, no por id ───────────────
+//
+// Los ids de JSF (frmPrincipal:ano, j_idt26, ...) cambian entre versiones
+// del portal. Lo que no cambia es lo que el usuario ve: un select de años,
+// uno de meses ("Enero"...), uno de días ("Todos", 1..31) y uno de tipo de
+// comprobante ("Factura"...). Se marcan con data-eu-field para poder usar
+// page.select sobre ellos. Hay que volver a marcarlos después de cada
+// cambio, porque PrimeFaces re-renderiza los selects vía AJAX.
+
+type FieldName = "year" | "month" | "day" | "type";
+
+async function tagFormFields(page: Page): Promise<Record<FieldName, boolean>> {
+  return safeEvaluate(
+    page,
+    () =>
+      page.evaluate(() => {
+        const found = { year: false, month: false, day: false, type: false };
+        const norm = (s: string) =>
+          s.normalize("NFD").replace(/[̀-ͯ]/g, "").trim().toLowerCase();
+
+        for (const sel of Array.from(document.querySelectorAll("select"))) {
+          const texts = Array.from(sel.options).map((o) => norm(o.textContent || ""));
+          let field: string | null = null;
+          if (texts.some((t) => t === "enero") && texts.some((t) => t === "diciembre")) field = "month";
+          else if (texts.some((t) => t === "factura")) field = "type";
+          else if (texts.length >= 28 && texts.includes("31")) field = "day";
+          else if (texts.filter((t) => /^(19|20)\d\d$/.test(t)).length >= 2) field = "year";
+
+          if (field && !(found as Record<string, boolean>)[field]) {
+            sel.setAttribute("data-eu-field", field);
+            (found as Record<string, boolean>)[field] = true;
+          }
+        }
+        return found;
+      }),
+    { year: false, month: false, day: false, type: false }
+  );
+}
+
+async function hasSearchForm(page: Page): Promise<boolean> {
+  const f = await tagFormFields(page);
+  return f.year && f.month && f.type;
+}
+
+/** Hace clic en el primer enlace/botón visible cuyo texto coincida. Devuelve false si no hay. */
+async function clickByText(page: Page, pattern: RegExp): Promise<boolean> {
+  return safeEvaluate(
+    page,
+    () =>
+      page.evaluate((source, flags) => {
+        const re = new RegExp(source, flags);
+        const candidates = Array.from(document.querySelectorAll("a, button, input[type=button], input[type=submit]"));
+        const el = candidates.find((c) => {
+          const text = (c as HTMLInputElement).value || c.textContent || "";
+          return re.test(text.trim()) && (c as HTMLElement).offsetParent !== null;
+        }) as HTMLElement | undefined;
+        if (!el) return false;
+        el.click();
+        return true;
+      }, pattern.source, pattern.flags),
+    false
+  );
+}
+
+async function waitForSearchForm(page: Page, timeoutMs: number): Promise<boolean> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (await hasSearchForm(page)) return true;
+    await sleep(1000);
   }
   return false;
 }
 
 /**
- * Llega a la página de comprobantes recibidos pasando por el gateway de
- * "tuportal-internet" (accederAplicacion.jspa) — es el mismo link que usa el
- * ítem de menú real ("Facturación electrónica" > "Comprobantes electrónicos
- * recibidos"). Ir directo a la URL del JSF (comprobantes-electronicos-internet)
- * SIEMPRE rebota al login sin importar cuántas veces se reautentique: esa app
- * no tiene sesión propia hasta que este gateway hace de puente de SSO con la
- * SPA y reenvía — confirmado navegando manualmente con las mismas cookies.
+ * Llega al formulario de "Comprobantes electrónicos recibidos" replicando el
+ * camino real del portal:
+ *   gateway de tuportal-internet (mismo link del menú "Producción > Consultas")
+ *   → página "Recupere y/o consulte información referente a comprobantes
+ *     electrónicos" con una lista de enlaces
+ *   → clic en "Comprobantes electrónicos recibidos" (postback JSF)
+ *   → formulario de consulta.
+ * Si el gateway ya deja directo en el formulario, el paso del enlace se salta.
  */
 async function navigateToComprobantes(page: Page, credentials: { ruc: string; password: string }): Promise<void> {
   for (let attempt = 1; attempt <= 2; attempt++) {
-    // "networkidle2" cuelga acá — esta app (JSF/PrimeFaces) tiene tráfico de
-    // fondo (polling de sesión, keepalive) que nunca deja la red "quieta" el
-    // tiempo que pide esa condición. domcontentloaded + el waitForSelector de
-    // más abajo (que sí confirma contenido real) es más confiable.
     try {
       await page.goto(env.SRI_INVOICES_COMPROBANTES_GATEWAY_URL, { waitUntil: "domcontentloaded" });
     } catch (err) {
-      // ERR_ABORTED es normal acá: la página dispara una redirección propia
-      // casi de inmediato (el gateway reenvía al JSF real) y Chrome reporta
-      // la navegación original como abortada aunque en la práctica sí
-      // termina en el destino correcto.
+      // ERR_ABORTED es normal: el gateway reenvía al JSF real de inmediato.
       if (!(err as Error).message.includes("ERR_ABORTED")) throw err;
     }
+    await sleep(2000);
 
-    const onLoginForm = await isOnLoginForm(page);
-    if (!onLoginForm) return; // llegamos a comprobantes (o a donde sea que no sea el login)
-    if (attempt === 2) return; // se deja que el waitForSelector de abajo falle y loguee el diagnóstico
+    if (await isOnLoginForm(page)) {
+      if (attempt === 2) break;
+      logger.warn("[sri-invoices] la navegación a comprobantes volvió al login — reautenticando", { attempt });
+      await submitCredentials(page, credentials.ruc, credentials.password);
+      await sleep(4000);
+      continue;
+    }
 
-    // Por si la sesión de Keycloak sí llegó a expirar entre el login y acá
-    // (poco probable dado lo cerca en el tiempo, pero gratis de cubrir).
-    logger.warn("[sri-invoices] la navegación a comprobantes recibidos volvió al login — reautenticando", { attempt });
-    await submitCredentials(page, credentials.ruc, credentials.password);
-    await new Promise((r) => setTimeout(r, 4000));
-  }
-}
+    if (await hasSearchForm(page)) return;
 
-/**
- * Navega a "Comprobantes recibidos" y arma la consulta para un mes puntual
- * (el SRI no permite un rango de fechas libre, solo año+mes+día — "día=0" es
- * "Todos", así se trae el mes completo en una sola búsqueda).
- */
-async function setSearchFilters(
-  page: Page,
-  period: Period,
-  documentType: DocumentTypeCode,
-  credentials: { ruc: string; password: string }
-): Promise<void> {
-  await navigateToComprobantes(page, credentials);
+    // Página intermedia con la lista de consultas.
+    const clicked = await clickByText(page, /comprobantes\s+electr[oó]nicos\s+recibidos/i);
+    if (clicked) {
+      logger.info("[sri-invoices] clic en 'Comprobantes electrónicos recibidos'");
+      await page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 30000 }).catch(() => null);
+      if (await waitForSearchForm(page, 30000)) return;
+    }
 
-  try {
-    await page.waitForSelector('[id="frmPrincipal:ano"]', { timeout: 30000 });
-  } catch (err) {
-    // Diagnóstico: si esto falla, lo más probable es que la navegación haya
-    // terminado en otro lado (sesión no establecida a tiempo, login que
-    // volvió a pedirse, una pantalla de error del portal, etc.) — sin esto
-    // el timeout de Puppeteer no dice nada sobre POR QUÉ no apareció el form.
-    const url = page.url();
-    const title = await page.title().catch(() => "?");
-    const bodySnippet = await page
-      .evaluate(() => document.body?.innerText?.slice(0, 400) ?? "(sin body)")
-      .catch((e) => `(evaluate falló: ${(e as Error).message})`);
-    logger.error("[sri-invoices] no apareció el formulario de comprobantes recibidos", { url, title, bodySnippet });
-    throw err;
+    // Puede que la sesión de la app JSF todavía no estuviera lista — un reintento.
+    if (attempt === 1) await sleep(3000);
   }
 
-  await page.select('[id="frmPrincipal:ano"]', String(period.year));
-  await page.select('[id="frmPrincipal:mes"]', String(period.month));
-  await page.select('[id="frmPrincipal:dia"]', "0"); // Todos
-  await page.select('[id="frmPrincipal:cmbTipoComprobante"]', String(documentType));
+  const url = page.url();
+  const title = await page.title().catch(() => "?");
+  const bodySnippet = await page
+    .evaluate(() => document.body?.innerText?.slice(0, 500) ?? "(sin body)")
+    .catch((e) => `(evaluate falló: ${(e as Error).message})`);
+  logger.error("[sri-invoices] no se llegó al formulario de comprobantes recibidos", { url, title, bodySnippet });
+  throw new SriInvoicesFlowError(
+    `No se pudo abrir "Comprobantes electrónicos recibidos" en SRI en línea (quedó en: ${title || url}).`
+  );
 }
 
-const CONSULTAR_BUTTON_SELECTOR = '[id="frmPrincipal:btnConsultarSinRe"]';
+// ── Filtros ─────────────────────────────────────────────────────────
 
 function isDialogVisible(): boolean {
   const el = document.getElementById("dlgpopStatusPrime");
   return !!el && getComputedStyle(el).visibility !== "hidden";
 }
 
-/**
- * "btnConsultarSinRe" ("sin reCAPTCHA") es el botón real de Consultar — no
- * hace falta resolver ningún captcha para usarlo. La tabla de resultados ya
- * existe en el DOM desde que carga la página (con datos de la consulta
- * anterior, o vacía), así que esperar a que "aparezca" no sirve para saber
- * si el AJAX terminó — la señal real es el diálogo "Espere por favor"
- * (dlgpopStatusPrime) que el propio botón muestra al iniciar y oculta al
- * terminar (ver su onstart/onsuccess en el HTML).
- */
-async function clickConsultar(page: Page): Promise<void> {
-  // Seleccionar el tipo de comprobante dispara un postback AJAX de PrimeFaces
-  // que puede re-renderizar el botón (y momentáneamente sacarlo del DOM) —
-  // un `page.$` de una sola foto puede pegarle justo a ese hueco. waitForSelector
-  // reintenta hasta que el botón vuelva a estar, en vez de fallar de una.
-  const button = await page.waitForSelector(CONSULTAR_BUTTON_SELECTOR, { timeout: 15000 }).catch(() => null);
-  if (!button) {
-    // El SRI a veces retira "btnConsultarSinRe" y exige reCAPTCHA en su lugar
-    // (probablemente cuando detecta demasiadas consultas seguidas desde la
-    // misma sesión/IP) — sin esto el usuario solo ve "no se encontró el
-    // botón", que no dice nada sobre qué hacer al respecto.
-    const hasCaptcha = await page
-      .evaluate(() => /recaptcha/i.test(document.documentElement.innerHTML))
-      .catch(() => false);
-    if (hasCaptcha) {
-      logger.error("[sri-invoices] el SRI está exigiendo reCAPTCHA para continuar la búsqueda");
-      throw new Error(
-        "El SRI está pidiendo verificación reCAPTCHA para esta cuenta — probablemente por varias consultas seguidas en poco tiempo. Espera unas horas antes de volver a intentar."
-      );
-    }
-
-    const formHtml = await page
-      .evaluate(() => document.getElementById("frmPrincipal")?.innerHTML.slice(0, 1500) ?? "(sin formulario frmPrincipal)")
-      .catch((e) => `(evaluate falló: ${(e as Error).message})`);
-    logger.error("[sri-invoices] no se encontró el botón Consultar tras seleccionar filtros", { formHtml });
-    throw new Error('No se encontró el botón "Consultar" (frmPrincipal:btnConsultarSinRe) en el formulario de comprobantes recibidos');
-  }
-
-  await button.click();
-
-  // Puede que el diálogo nunca llegue a mostrarse si el AJAX es instantáneo
-  // — no es un error, solo se sigue de largo al chequeo de "ya se ocultó".
-  await page.waitForFunction(isDialogVisible, { timeout: 5000 }).catch(() => {});
-  await page.waitForFunction(`!(${isDialogVisible.toString()})()`, { timeout: 30000 }).catch(() => {
-    logger.warn("[sri-invoices] el diálogo de espera no se ocultó a tiempo tras Consultar — se sigue igual");
-  });
-
-  await new Promise((r) => setTimeout(r, 800));
+/** Espera a que termine el AJAX de PrimeFaces (diálogo "Espere por favor") disparado por un cambio. */
+async function waitForAjax(page: Page): Promise<void> {
+  await page.waitForFunction(isDialogVisible, { timeout: 1500 }).catch(() => {});
+  await page.waitForFunction(`!(${isDialogVisible.toString()})()`, { timeout: 30000 }).catch(() => {});
+  await sleep(500);
 }
 
+/**
+ * Selecciona una opción por value o, si no existe, por texto visible.
+ * Verifica que quedó seleccionada — `page.select` con un value inexistente
+ * no falla, simplemente no hace nada, y la búsqueda saldría con el filtro
+ * equivocado (p. ej. solo el día de hoy en vez del mes completo).
+ */
+async function selectOption(page: Page, field: FieldName, wanted: { values: string[]; texts: string[] }): Promise<void> {
+  await tagFormFields(page);
+  const value = await page.evaluate(
+    (f, values, texts) => {
+      const sel = document.querySelector(`select[data-eu-field="${f}"]`) as HTMLSelectElement | null;
+      if (!sel) return null;
+      const norm = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").trim().toLowerCase();
+      const opts = Array.from(sel.options);
+      const byValue = opts.find((o) => values.includes(o.value));
+      const byText = opts.find((o) => texts.map(norm).includes(norm(o.textContent || "")));
+      return (byValue ?? byText)?.value ?? null;
+    },
+    field,
+    wanted.values,
+    wanted.texts
+  );
+
+  if (value === null) {
+    throw new SriInvoicesFlowError(
+      `El formulario del SRI no tiene la opción "${wanted.texts[0]}" en el campo ${field}.`
+    );
+  }
+
+  const current = await page.$eval(`select[data-eu-field="${field}"]`, (el) => (el as HTMLSelectElement).value);
+  if (current !== value) {
+    await page.select(`select[data-eu-field="${field}"]`, value);
+    await waitForAjax(page);
+  }
+}
+
+async function setSearchFilters(page: Page, period: Period, documentType: DocumentTypeCode): Promise<void> {
+  const monthName = MONTH_NAMES[period.month - 1];
+  await selectOption(page, "year", { values: [String(period.year)], texts: [String(period.year)] });
+  await selectOption(page, "month", {
+    values: [String(period.month)],
+    texts: [monthName, monthName.charAt(0).toUpperCase() + monthName.slice(1)],
+  });
+  // Día "Todos" = mes completo en una sola búsqueda.
+  await selectOption(page, "day", { values: ["0"], texts: ["Todos"] });
+  await selectOption(page, "type", { values: [String(documentType)], texts: [DOCUMENT_TYPES[documentType]] });
+}
+
+// ── Consultar ───────────────────────────────────────────────────────
+
+async function readPageMessages(page: Page): Promise<string> {
+  return page
+    .evaluate(() =>
+      Array.from(document.querySelectorAll(".ui-messages, .ui-message, .ui-growl-message, [id$='messages'], [id$='mensajes']"))
+        .map((el) => (el as HTMLElement).innerText.trim())
+        .filter(Boolean)
+        .join(" | ")
+        .slice(0, 400)
+    )
+    .catch(() => "");
+}
+
+/**
+ * El botón "Consultar" ahora pasa por reCAPTCHA (invisible / v3: el ícono
+ * abajo a la derecha). Se hace un clic real con el mouse sobre el botón
+ * visible — el propio script de la página ejecuta el reCAPTCHA y luego el
+ * postback. No se intenta saltar ni resolver el captcha.
+ */
+async function clickConsultar(page: Page): Promise<void> {
+  const tagged = await page.evaluate(() => {
+    const candidates = Array.from(document.querySelectorAll("button, input[type=button], input[type=submit], a"));
+    const el = candidates.find((c) => {
+      const text = ((c as HTMLInputElement).value || c.textContent || "").trim();
+      return /^consultar$/i.test(text) && (c as HTMLElement).offsetParent !== null;
+    });
+    if (!el) return false;
+    el.setAttribute("data-eu-consultar", "1");
+    return true;
+  });
+
+  if (!tagged) {
+    throw new SriInvoicesFlowError('No se encontró el botón "Consultar" en el formulario de comprobantes recibidos.');
+  }
+
+  await page.click("[data-eu-consultar]");
+  await waitForAjax(page);
+  // El reCAPTCHA agrega su propio tiempo antes del postback.
+  await sleep(2500);
+  await waitForAjax(page);
+
+  const messages = await readPageMessages(page);
+  if (messages) logger.info("[sri-invoices] mensajes tras Consultar", { messages });
+  if (/captcha/i.test(messages)) {
+    throw new SriInvoicesFlowError(
+      `El SRI rechazó la verificación reCAPTCHA al consultar ("${messages}"). Suele pasar tras varias consultas seguidas o con el navegador en modo oculto (HEADLESS=true).`
+    );
+  }
+}
+
+// ── Resultados ──────────────────────────────────────────────────────
+
+/** tbody de la tabla de resultados — por id conocido o, si cambió, cualquier datatable de PrimeFaces con filas. */
+const TABLE_DATA_SELECTOR = '[id$="tablaCompRecibidos_data"], .ui-datatable tbody[id$="_data"]';
+
 async function setPageSize(page: Page): Promise<void> {
-  const selector = '[id="frmPrincipal:tablaCompRecibidos_paginator_bottom"] select.ui-paginator-rpp-options';
+  const selector = ".ui-paginator-bottom select.ui-paginator-rpp-options, select.ui-paginator-rpp-options";
   const hasSelector = await page.$(selector);
   if (!hasSelector) return; // sin paginador visible (todo cabe en una sola página, o 0 resultados)
   await page.select(selector, PAGE_SIZE).catch(() => {});
-  await new Promise((r) => setTimeout(r, 1500));
-}
-
-function parseRows(rowsRaw: Array<Record<string, string>>): ComprobanteRow[] {
-  return rowsRaw.map((r) => ({
-    rowIndex: Number(r.rowIndex),
-    claveAcceso: r.claveAcceso,
-    emisorRuc: r.emisorRuc,
-    emisorNombre: r.emisorNombre,
-    fechaEmision: r.fechaEmision,
-    tipoYSerie: r.tipoYSerie,
-  }));
+  await waitForAjax(page);
 }
 
 async function readCurrentPageRows(page: Page): Promise<ComprobanteRow[]> {
   const raw = await page.evaluate((tableSelector) => {
     const body = document.querySelector(tableSelector);
     if (!body) return [];
-    const rows = Array.from(body.querySelectorAll(":scope > tr"));
+    // Sin resultados, PrimeFaces deja una fila "ui-datatable-empty-message"
+    // sin data-ri — no es un comprobante.
+    const rows = Array.from(body.querySelectorAll(":scope > tr[data-ri]"));
     return rows.map((tr) => {
       const cells = tr.querySelectorAll(":scope > td");
-      const emisorText = (cells[1]?.textContent || "").trim();
+      const emisorText = ((cells[1] as HTMLElement | undefined)?.innerText || "").trim();
       const [emisorRuc, ...rest] = emisorText.split("\n").map((s) => s.trim()).filter(Boolean);
+      const links = Array.from(tr.querySelectorAll("a[id]")) as HTMLAnchorElement[];
+      const xml = links.find((a) => /xml/i.test(a.id));
+      const pdf = links.find((a) => /pdf|ride/i.test(a.id));
       return {
         rowIndex: tr.getAttribute("data-ri") || "-1",
         emisorRuc: emisorRuc || "",
@@ -190,40 +314,43 @@ async function readCurrentPageRows(page: Page): Promise<ComprobanteRow[]> {
         tipoYSerie: (cells[2]?.textContent || "").trim(),
         claveAcceso: (cells[3]?.textContent || "").trim(),
         fechaEmision: (cells[5]?.textContent || "").trim(),
+        xmlLinkId: xml?.id ?? "",
+        pdfLinkId: pdf?.id ?? "",
       };
     });
   }, TABLE_DATA_SELECTOR);
 
-  return parseRows(raw as Array<Record<string, string>>);
-}
-
-function isNextDisabled(html: string): boolean {
-  return /ui-paginator-next[^>]*ui-state-disabled/.test(html) || !/ui-paginator-next/.test(html);
+  return (raw as Array<Record<string, string>>)
+    .map((r) => ({
+      rowIndex: Number(r.rowIndex),
+      claveAcceso: r.claveAcceso,
+      emisorRuc: r.emisorRuc,
+      emisorNombre: r.emisorNombre,
+      fechaEmision: r.fechaEmision,
+      tipoYSerie: r.tipoYSerie,
+      xmlLinkId: r.xmlLinkId || undefined,
+      pdfLinkId: r.pdfLinkId || undefined,
+    }))
+    .filter((r) => /^\d{49}$/.test(r.claveAcceso) || r.xmlLinkId || r.pdfLinkId);
 }
 
 async function goToNextPage(page: Page): Promise<boolean> {
-  const paginatorSelector = '[id="frmPrincipal:tablaCompRecibidos_paginator_bottom"]';
-  const html = await page.$eval(paginatorSelector, (el) => el.outerHTML).catch(() => "");
-  if (!html || isNextDisabled(html)) return false;
-
-  const clicked = await page.evaluate((sel) => {
-    const nextBtn = document.querySelector(`${sel} .ui-paginator-next`);
+  const clicked = await page.evaluate(() => {
+    const nextBtn = document.querySelector(".ui-paginator-bottom .ui-paginator-next, .ui-paginator-next");
     if (!nextBtn || nextBtn.classList.contains("ui-state-disabled")) return false;
     (nextBtn as HTMLElement).click();
     return true;
-  }, paginatorSelector);
-
+  });
   if (!clicked) return false;
-  await new Promise((r) => setTimeout(r, 1500));
+  await waitForAjax(page);
   return true;
 }
 
 /**
  * Busca un mes completo y va entregando los resultados página por página
- * (no los junta todos antes de devolver) porque el índice de fila de cada
- * link de descarga (frmPrincipal:tablaCompRecibidos:N:lnkXml) es relativo a
- * la página actual — hay que descargar los archivos de una página ANTES de
- * pasar a la siguiente, o el índice ya no apunta a la fila correcta.
+ * (no los junta todos antes de devolver) porque los links de descarga de
+ * cada fila son relativos a la página actual — hay que descargar los
+ * archivos de una página ANTES de pasar a la siguiente.
  */
 export async function searchInvoicesByMonth(
   page: Page,
@@ -234,7 +361,8 @@ export async function searchInvoicesByMonth(
 ): Promise<number> {
   logger.info("[sri-invoices] buscando período", { year: period.year, month: period.month, documentType });
 
-  await setSearchFilters(page, period, documentType, credentials);
+  await navigateToComprobantes(page, credentials);
+  await setSearchFilters(page, period, documentType);
   await clickConsultar(page);
   await setPageSize(page);
 
@@ -242,7 +370,10 @@ export async function searchInvoicesByMonth(
   let pageNum = 1;
   for (;;) {
     const rows = await readCurrentPageRows(page);
-    if (rows.length === 0 && pageNum === 1) break; // sin resultados este mes
+    if (rows.length === 0) {
+      if (pageNum === 1) logger.info("[sri-invoices] sin comprobantes en el período", { messages: await readPageMessages(page) });
+      break;
+    }
 
     logger.info("[sri-invoices] página de resultados", { pageNum, rows: rows.length });
     await onPage(rows);

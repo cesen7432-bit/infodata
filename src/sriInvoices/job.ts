@@ -1,5 +1,6 @@
 import path from "path";
 import fs from "fs/promises";
+import type { Page } from "puppeteer";
 import { env } from "../config/env";
 import { logger } from "../lib/logger";
 import { loginToSriEnLinea } from "./login";
@@ -27,6 +28,26 @@ function monthsInRange(from: Period, to: Period): Period[] {
 function dayFromFecha(fecha: string): string {
   const day = fecha.split("/")[0]?.trim();
   return day ? day.padStart(2, "0") : "00";
+}
+
+/**
+ * Guarda captura + HTML de lo que veía el navegador al fallar, en
+ * <SRI_INVOICES_STORAGE_DIR>/_debug/<jobId>.{png,html} — sin esto, un fallo
+ * del portal (pantalla nueva, reCAPTCHA, mensaje de error) solo deja un
+ * timeout sin contexto. Queda solo en el servidor; contiene datos del
+ * contribuyente, así que no se expone por la API.
+ */
+async function saveDebugSnapshot(page: Page, jobId: string): Promise<void> {
+  try {
+    const dir = path.join(env.SRI_INVOICES_STORAGE_DIR, "_debug");
+    await fs.mkdir(dir, { recursive: true });
+    const base = path.join(dir, jobId);
+    await page.screenshot({ path: `${base}.png`, fullPage: true });
+    await fs.writeFile(`${base}.html`, await page.content(), "utf8");
+    logger.error("[sri-invoices] captura del fallo guardada", { url: page.url(), files: [`${base}.png`, `${base}.html`] });
+  } catch (err) {
+    logger.warn("[sri-invoices] no se pudo guardar la captura del fallo", { error: (err as Error).message });
+  }
 }
 
 export interface SriInvoiceJobResult {
@@ -82,6 +103,9 @@ export async function runSriInvoiceJob(
       );
       await onProgress?.({ totalFound, totalDownloaded });
     }
+  } catch (err) {
+    await saveDebugSnapshot(page, params.jobId);
+    throw err;
   } finally {
     await browser.close().catch(() => {});
   }
