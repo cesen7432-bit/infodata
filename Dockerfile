@@ -41,7 +41,8 @@ RUN apk add --no-cache \
     ttf-freefont \
     font-noto-emoji \
     xvfb \
-    xvfb-run
+    xvfb-run \
+    xauth
 
 ENV PUPPETEER_SKIP_CHROMIUM_DOWNLOAD=true \
     PUPPETEER_EXECUTABLE_PATH=/usr/bin/chromium-browser \
