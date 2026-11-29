@@ -295,14 +295,46 @@ async function humanClick(page: Page, selector: string): Promise<void> {
   await page.mouse.up();
 }
 
-const CONSULTAR_MAX_ATTEMPTS = 3;
+const CONSULTAR_MAX_ATTEMPTS = 2;
+/** Lo que Google puede tardar en validar (o en que alguien resuelva un desafío de imágenes). */
+const RECAPTCHA_TIMEOUT_MS = 60000;
+
+/** Google mostró el desafío de imágenes del reCAPTCHA invisible (iframe "bframe" visible). */
+function isChallengeVisible(): boolean {
+  return Array.from(document.querySelectorAll("iframe")).some((f) => {
+    if (!/recaptcha\/(enterprise|api2)\/bframe/.test(f.src)) return false;
+    const rect = f.getBoundingClientRect();
+    if (rect.width < 100 || rect.height < 100) return false;
+    for (let el: HTMLElement | null = f; el; el = el.parentElement) {
+      const cs = getComputedStyle(el);
+      if (cs.visibility === "hidden" || cs.display === "none") return false;
+    }
+    return true;
+  });
+}
+
+/** Valor de `javax.faces.source` de un postback de PrimeFaces (form-urlencoded). */
+function facesSource(postData: string | undefined): string | null {
+  const m = /(?:^|&)javax\.faces\.source=([^&]*)/.exec(postData ?? "");
+  return m ? decodeURIComponent(m[1].replace(/\+/g, " ")) : null;
+}
 
 /**
- * El botón "Consultar" pasa por reCAPTCHA v3 (invisible: el ícono abajo a la
- * derecha). El propio script de la página pide el token al hacer clic; si
- * Google le da una nota baja, el SRI responde "Captcha incorrecta". Cada
- * clic pide un token nuevo, así que se reintenta un par de veces con pausas
- * crecientes antes de rendirse.
+ * Cómo funciona "Consultar" en el SRI (sri-reCAPTCHAEnterprise.js, público):
+ *
+ *   onclick = deshabilitarBoton(this);
+ *             executeRecaptcha('consulta_cel_recibidos','SI');   // async
+ *             PrimeFaces.ab({source:'frmPrincipal:btnBuscar'});  // inmediato
+ *
+ * El postback de btnBuscar sale al instante SIN token y su respuesta trae
+ * "Captcha incorrecta" — es esperable, no es el rechazo real. Cuando
+ * Google termina de validar, su callback `onSubmit` llama a `rcBuscar()`,
+ * que es la búsqueda de verdad (con el token). Antes se leía el mensaje
+ * del primer postback y se reintentaba, cortando la validación en curso.
+ *
+ * Ahora se espera la respuesta de rcBuscar (cualquier postback AJAX cuyo
+ * source no sea btnBuscar) y solo esa decide. Si Google en vez de validar
+ * muestra el desafío de imágenes, se informa con un error claro.
  */
 async function clickConsultar(page: Page): Promise<void> {
   if (!(await tagConsultarButton(page))) {
@@ -314,24 +346,62 @@ async function clickConsultar(page: Page): Promise<void> {
     await behaveLikeAUser(page);
     // El botón puede haberse re-renderizado tras un intento anterior.
     await tagConsultarButton(page);
+
+    const searchResponse = page
+      .waitForResponse(
+        (r) => {
+          const req = r.request();
+          if (req.method() !== "POST") return false;
+          const body = req.postData() ?? "";
+          if (!body.includes("javax.faces.partial.ajax=true")) return false;
+          const source = facesSource(body);
+          return !!source && source !== "frmPrincipal:btnBuscar";
+        },
+        { timeout: RECAPTCHA_TIMEOUT_MS }
+      )
+      .then((r) => ({ kind: "response" as const, response: r }))
+      .catch(() => ({ kind: "timeout" as const }));
+
+    const challenge = page
+      .waitForFunction(isChallengeVisible, { timeout: RECAPTCHA_TIMEOUT_MS, polling: 1000 })
+      .then(() => ({ kind: "challenge" as const }))
+      .catch(() => ({ kind: "timeout" as const }));
+
     await humanClick(page, "[data-eu-consultar]");
+    const outcome = await Promise.race([searchResponse, challenge]);
 
-    await waitForAjax(page);
-    // El reCAPTCHA agrega su propio tiempo antes del postback.
-    await sleep(2500);
-    await waitForAjax(page);
+    if (outcome.kind === "challenge") {
+      logger.warn("[sri-invoices] Google mostró el desafío de imágenes del reCAPTCHA");
+      throw new SriInvoicesFlowError(
+        "Google pidió resolver un desafío de imágenes (reCAPTCHA) al consultar en el SRI. Por ahora no se puede resolver desde InfoData."
+      );
+    }
 
-    lastMessages = await readPageMessages(page);
-    if (lastMessages) logger.info("[sri-invoices] mensajes tras Consultar", { attempt, messages: lastMessages });
-    if (!/captcha/i.test(lastMessages)) return;
+    if (outcome.kind === "timeout") {
+      logger.warn("[sri-invoices] la búsqueda con reCAPTCHA no respondió a tiempo", { attempt });
+      lastMessages = "sin respuesta de la verificación";
+    } else {
+      const body = await outcome.response.text().catch(() => "");
+      await waitForAjax(page);
+      lastMessages = await readPageMessages(page);
+      const rejected = /captcha\s+incorrect/i.test(body);
+      logger.info("[sri-invoices] respuesta de la búsqueda", {
+        attempt,
+        source: facesSource(outcome.response.request().postData()),
+        rejected,
+        messages: lastMessages,
+      });
+      if (!rejected) return;
+    }
 
-    logger.warn("[sri-invoices] reCAPTCHA rechazado, reintentando", { attempt });
-    await sleep(attempt * rand(4000, 7000));
+    if (attempt < CONSULTAR_MAX_ATTEMPTS) {
+      logger.warn("[sri-invoices] reCAPTCHA rechazado, se reintenta tras una pausa", { attempt });
+      await sleep(rand(15000, 25000));
+    }
   }
 
   throw new SriInvoicesFlowError(
-    `El SRI rechazó la verificación reCAPTCHA al consultar ("${lastMessages}") tras ${CONSULTAR_MAX_ATTEMPTS} intentos. ` +
-      `Espera un rato antes de volver a intentar; si persiste, el SRI probablemente está desconfiando de la IP del servidor.`
+    `El SRI rechazó la verificación reCAPTCHA al consultar ("${lastMessages}"). Espera un rato antes de volver a intentar.`
   );
 }
 
