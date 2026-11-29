@@ -2,14 +2,17 @@ import { Role } from "@prisma/client";
 import { prisma } from "../db/prisma";
 import { hashPassword } from "../auth/password";
 import { revokeAllSessionsForUser } from "../auth/session";
+import { resetMfa } from "../auth/auth.service";
 
 export class EmailInUseError extends Error {}
 
 export async function listUsers() {
-  return prisma.user.findMany({
-    select: { id: true, email: true, role: true, isActive: true, createdAt: true, updatedAt: true },
+  const users = await prisma.user.findMany({
+    select: { id: true, email: true, role: true, isActive: true, createdAt: true, updatedAt: true, totpEnabledAt: true },
     orderBy: { createdAt: "desc" },
   });
+  // Nunca se expone el secreto TOTP — solo si el autenticador está vinculado.
+  return users.map(({ totpEnabledAt, ...u }) => ({ ...u, mfaEnabled: totpEnabledAt !== null }));
 }
 
 export async function createUser(params: { email: string; password: string; role: Role; createdById: string }) {
@@ -25,7 +28,7 @@ export async function createUser(params: { email: string; password: string; role
 
 export async function updateUser(
   id: string,
-  params: Partial<{ email: string; password: string; role: Role; isActive: boolean }>
+  params: Partial<{ email: string; password: string; role: Role; isActive: boolean; resetMfa: boolean }>
 ) {
   const data: Record<string, unknown> = {};
   if (params.email !== undefined) data.email = params.email;
@@ -44,6 +47,12 @@ export async function updateUser(
   // token expire solo.
   if (params.isActive === false || params.role !== undefined || params.password) {
     await revokeAllSessionsForUser(id);
+  }
+
+  // Para quien perdió el teléfono y sus códigos de respaldo: en su próximo
+  // login tendrá que vincular el autenticador de nuevo con un QR nuevo.
+  if (params.resetMfa) {
+    await resetMfa(id);
   }
 
   return user;

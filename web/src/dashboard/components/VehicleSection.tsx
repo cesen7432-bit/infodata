@@ -17,8 +17,21 @@ export function VehicleSection({ vehicles }: { vehicles: Vehicle[] }) {
             <div className="fact-main">
               <span>{v.plate || "Placa no disponible"}</span>
               <span className="fact-meta">
-                {[v.brand, v.model, v.year, v.color, v.vehicleType].filter(Boolean).join(" · ") || "Sin detalle adicional"}
+                {[v.vehicleType, v.brand, v.model, v.year, v.color, v.cylinderCapacity && `${v.cylinderCapacity} cc`]
+                  .filter(Boolean)
+                  .join(" · ") || "Sin detalle adicional"}
               </span>
+              {(v.city || v.appraisalValue || v.lastPaymentYear) && (
+                <span className="fact-meta">
+                  {[
+                    v.city,
+                    v.appraisalValue && `Avalúo $${v.appraisalValue}`,
+                    v.lastPaymentYear && `Matrícula pagada ${v.lastPaymentYear}`,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </span>
+              )}
             </div>
           </li>
         ))}

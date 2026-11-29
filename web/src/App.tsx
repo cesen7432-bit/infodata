@@ -3,6 +3,7 @@ import { AuthProvider } from "./auth/AuthContext";
 import { RequireAuth } from "./auth/RequireAuth";
 import { RequireAdmin } from "./auth/RequireAdmin";
 import { LoginPage } from "./auth/LoginPage";
+import { ForgotPasswordPage } from "./auth/ForgotPasswordPage";
 import { DashboardPage } from "./dashboard/DashboardPage";
 import { UsersPage } from "./admin/UsersPage";
 import { BulkPage } from "./admin/BulkPage";
@@ -17,6 +18,7 @@ export default function App() {
     <AuthProvider>
       <Routes>
         <Route path="/login" element={<LoginPage />} />
+        <Route path="/recuperar-contrasena" element={<ForgotPasswordPage />} />
         <Route
           path="/"
           element={

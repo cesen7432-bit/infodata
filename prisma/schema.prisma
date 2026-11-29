@@ -88,12 +88,17 @@ model Vehicle {
   personId String
   person   Person @relation(fields: [personId], references: [id], onDelete: Cascade)
 
-  plate       String?
-  brand       String?
-  model       String?
-  year        String?
-  color       String?
-  vehicleType String?
+  plate            String?
+  brand            String?
+  model            String?
+  year             String?
+  color            String?
+  vehicleType      String?
+  // Campos que trae DataDiverService (/ds/crm/client/vehicle).
+  cylinderCapacity String? // cilindraje (cc)
+  appraisalValue   String? // avalúo, tal como lo da la fuente ("133,07")
+  lastPaymentYear  String? // último año de matrícula pagado
+  city             String? // cantón de matriculación
 
   source      Source
   rawPayload  Json?
@@ -338,11 +343,21 @@ model User {
   isActive     Boolean @default(true)
   createdById  String?
 
+  // Autenticador (TOTP, Google/Microsoft Authenticator) — obligatorio.
+  // totpSecret va cifrado con MFA_ENCRYPTION_KEY. Mientras totpEnabledAt sea
+  // null el secreto es "pendiente": el usuario todavía no confirmó el QR.
+  // totpLastStep evita reutilizar el mismo código dos veces.
+  totpSecret    String?
+  totpEnabledAt DateTime?
+  totpLastStep  Int?
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   bulkJobs       BulkJob[]
   sessions       Session[]
+  mfaChallenges  MfaChallenge[]
+  backupCodes    MfaBackupCode[]
   searchHistory  SearchHistory[]
   apiKeys        ApiKey[]
   sriInvoiceJobs SriInvoiceJob[]
@@ -384,6 +399,35 @@ model Session {
   tokenHash String    @unique
   expiresAt DateTime
   revokedAt DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId])
+}
+
+/// Paso intermedio del login: la contraseña ya se verificó pero falta el
+/// código del autenticador. El token viaja al cliente; acá solo su hash.
+/// Vida corta y número de intentos limitado.
+model MfaChallenge {
+  id        String    @id @default(cuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash String    @unique
+  expiresAt DateTime
+  attempts  Int       @default(0)
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId])
+}
+
+/// Códigos de respaldo de un solo uso, por si el usuario pierde el teléfono.
+/// Se muestran una sola vez al activar el autenticador; acá solo el hash.
+model MfaBackupCode {
+  id        String    @id @default(cuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  codeHash  String
+  usedAt    DateTime?
   createdAt DateTime  @default(now())
 
   @@index([userId])

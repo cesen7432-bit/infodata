@@ -10,6 +10,14 @@ const schema = z.object({
 
   SESSION_TTL_HOURS: z.coerce.number().default(8),
 
+  // Autenticador (TOTP) obligatorio. La clave cifra los secretos TOTP en BD:
+  // si se filtra la base sin esta clave, no se pueden generar códigos.
+  // Generar con: node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
+  // OJO: si se cambia, todos los usuarios tienen que volver a vincular su app.
+  MFA_ENCRYPTION_KEY: z.string().min(32, "MFA_ENCRYPTION_KEY es requerido (mínimo 32 caracteres)"),
+  // Nombre que aparece en la app del autenticador junto al correo.
+  MFA_ISSUER: z.string().default("InfoData"),
+
   DATADIVERSERVICE_USER: z.string().default(""),
   DATADIVERSERVICE_PASS: z.string().default(""),
   DATADIVERSERVICE_BASE_URL: z.string().default("https://datadiverservice.com"),

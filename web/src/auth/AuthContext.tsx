@@ -6,7 +6,8 @@ import { CurrentUser } from "../api/types";
 interface AuthState {
   user: CurrentUser | null;
   loading: boolean;
-  login: (email: string, password: string) => Promise<void>;
+  /** Guarda el token que devolvió el segundo paso del login y carga el usuario. */
+  completeLogin: (token: string) => Promise<void>;
   logout: () => Promise<void>;
 }
 
@@ -28,9 +29,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       .finally(() => setLoading(false));
   }, []);
 
-  const login = useCallback(async (email: string, password: string) => {
-    const res = await authApi.login(email, password);
-    persistToken(res.token);
+  const completeLogin = useCallback(async (token: string) => {
+    persistToken(token);
     const currentUser = await authApi.me();
     setUser(currentUser);
   }, []);
@@ -45,7 +45,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(null);
   }, []);
 
-  return <AuthContext.Provider value={{ user, loading, login, logout }}>{children}</AuthContext.Provider>;
+  return <AuthContext.Provider value={{ user, loading, completeLogin, logout }}>{children}</AuthContext.Provider>;
 }
 
 export function useAuth(): AuthState {

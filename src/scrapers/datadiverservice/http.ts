@@ -6,6 +6,7 @@ import { dataDiverAuth } from "./auth";
 const BASE_URL = `${env.DATADIVERSERVICE_API_URL}/ds/crn/client/info`;
 const CLIENT_ROOT = `${env.DATADIVERSERVICE_API_URL}/ds/crn/client`;
 const COMPANY_ROOT = `${env.DATADIVERSERVICE_API_URL}/ds/crm/company`;
+const CRM_CLIENT_ROOT = `${env.DATADIVERSERVICE_API_URL}/ds/crm/client`;
 
 interface RawFetchAll {
   general: Record<string, any> | null;
@@ -87,23 +88,28 @@ function value(r: PromiseSettledResult<{ data: any; status: number }>, name: str
  * este servicio dejaba esos tres endpoints afuera; se restituyen acá.
  */
 export async function fetchAll(dni: string): Promise<RawFetchAll> {
-  const [general, contact, familyNew, family, vehicle, labour, property] = await Promise.allSettled([
+  const [general, contact, familyNew, family, vehicleCrm, vehicleLegacy, labour, property] = await Promise.allSettled([
     get("general/new", { dni }),
     get("contact", { dni }),
     get("family/new", { dni }),
     get("family", { dni }),
+    // Los vehículos viven en /ds/crm/client/vehicle (fuera de /crn/client/info/),
+    // con la forma { vehicle: [{ carRegistration, brand, model, ... }] }. El
+    // /info/vehicle viejo queda solo como respaldo por si el nuevo falla.
+    getUrl(`${CRM_CLIENT_ROOT}/vehicle`, { dni }),
     get("vehicle", { dni }),
     get("labournew", { dni }),
     get("property", { dni }),
   ]);
 
   const familyData = value(familyNew, "family/new") ?? value(family, "family");
+  const vehicleData = value(vehicleCrm, "crm/client/vehicle") ?? value(vehicleLegacy, "info/vehicle");
 
   return {
     general: value(general, "general/new"),
     contact: value(contact, "contact"),
     family: familyData,
-    vehicle: value(vehicle, "vehicle"),
+    vehicle: vehicleData,
     labour: value(labour, "labournew"),
     property: value(property, "property"),
   };

@@ -53,6 +53,22 @@ Es idempotente (si ya hay usuarios, no hace nada) y corre solo cuando: (a) lo ll
 
 El login (`POST /api/auth/login`) no emite un JWT — genera un token opaco (256 bits al azar, sin payload ni firma) y **guarda su hash en la tabla `sessions`**, con vencimiento a `SESSION_TTL_HOURS` (default 8h). `requireAuth` valida el token contra esa tabla en cada request: no hay atajo "verificar sin tocar la BD" porque no hay nada que decodificar — la fila en `sessions` es la única fuente de verdad, así que no hace falta gestionar ningún secreto de firma. Por diseño, **un usuario solo puede tener una sesión activa a la vez**: cada login nuevo cierra cualquier sesión anterior de ese mismo usuario. `POST /api/auth/logout` cierra la sesión actual antes de que expire sola, y un admin que desactiva, cambia el rol o la contraseña de alguien le cierra la sesión en el acto — no hay que esperar a que el token expire.
 
+### Autenticador obligatorio (Google / Microsoft Authenticator)
+
+Todos los usuarios deben usar una app de autenticación (TOTP, RFC 6238 — gratis, sin cuenta ni API de Google/Microsoft; también sirven Authy, 1Password, etc.). Requiere `MFA_ENCRYPTION_KEY` en el `.env` (cifra los secretos TOTP en BD; si se cambia, todos deben volver a vincular la app).
+
+- **Login en dos pasos**: `POST /api/auth/login { email, password }` nunca devuelve sesión; responde `{ status: "totp_required", mfaToken }` o, si el usuario aún no vinculó su app, `{ status: "enrollment_required", mfaToken, enrollment: { qrDataUrl, otpauthUrl, secret } }`. Luego `POST /api/auth/login/verify { mfaToken, code }` (código de 6 dígitos o de respaldo) o `POST /api/auth/login/enroll { mfaToken, code }` (primer login: activa la app y devuelve 10 códigos de respaldo, una sola vez). El `mfaToken` vive 5 minutos y admite 5 intentos; un mismo código TOTP no se puede usar dos veces.
+- **Recuperar contraseña**: `POST /api/auth/recover { email, code, newPassword }` — con el código del autenticador o uno de respaldo. Pantalla `/recuperar-contrasena`.
+- **Cambiar contraseña**: `PATCH /api/auth/password { currentPassword, newPassword, code }`.
+- **Códigos de respaldo**: `GET /api/auth/backup-codes` (cuántos quedan), `POST /api/auth/backup-codes { code }` (genera nuevos, invalida los anteriores).
+- **Perdió el teléfono y los códigos**: un admin lo desvincula desde *Usuarios* (`PATCH /api/admin/users/:id { resetMfa: true }`); en el siguiente login se le pide escanear un QR nuevo.
+- **Nadie puede entrar** (p. ej. el único admin): desde el servidor
+
+```bash
+node prisma/reset-password.js admin@expediente-unico.local --reset-2fa          # clave aleatoria + desvincula la app
+docker compose exec api node prisma/reset-password.js correo@dominio.com MiClave123
+```
+
 ## Correr en local (sin Docker)
 
 ```bash

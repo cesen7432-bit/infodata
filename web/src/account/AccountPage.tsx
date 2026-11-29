@@ -1,9 +1,10 @@
-import { FormEvent, useState } from "react";
+import { FormEvent, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { AppHeader } from "../dashboard/components/AppHeader";
 import { ApiError } from "../api/client";
-import { changePassword } from "../api/auth";
+import { changePassword, getBackupCodesStatus, regenerateBackupCodes } from "../api/auth";
 import { useAuth } from "../auth/AuthContext";
+import { BackupCodesList } from "../auth/BackupCodesList";
 
 export function AccountPage() {
   const { user, logout } = useAuth();
@@ -11,6 +12,7 @@ export function AccountPage() {
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
+  const [code, setCode] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
@@ -25,11 +27,12 @@ export function AccountPage() {
 
     setSubmitting(true);
     try {
-      await changePassword(currentPassword, newPassword);
+      await changePassword(currentPassword, newPassword, code);
       await logout();
       navigate("/login", { state: { message: "Contraseña actualizada. Inicia sesión de nuevo." }, replace: true });
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "No se pudo cambiar la contraseña.");
+      setCode("");
       setSubmitting(false);
     }
   }
@@ -42,6 +45,7 @@ export function AccountPage() {
         <h1 className="page-title">Mi cuenta</h1>
 
         <div className="auth-card">
+          <h2 className="account-section-title">Cambiar contraseña</h2>
           <p className="auth-sub">
             Cambiar la contraseña de <strong>{user?.email}</strong>. Al confirmar se cerrará tu sesión actual y
             deberás volver a iniciar sesión con la contraseña nueva.
@@ -84,18 +88,116 @@ export function AccountPage() {
               />
             </label>
 
+            <label className="field">
+              <span>Código del autenticador</span>
+              <input
+                className="code-input"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                maxLength={6}
+                placeholder="000000"
+                value={code}
+                onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))}
+                required
+              />
+            </label>
+
             {error && (
               <p className="form-error" role="alert">
                 {error}
               </p>
             )}
 
-            <button type="submit" className="btn btn-primary btn-block" disabled={submitting}>
+            <button type="submit" className="btn btn-primary btn-block" disabled={submitting || code.length !== 6}>
               {submitting ? "Guardando…" : "Cambiar contraseña"}
             </button>
           </form>
         </div>
+
+        <BackupCodesCard email={user?.email} />
       </main>
+    </div>
+  );
+}
+
+function BackupCodesCard({ email }: { email?: string }) {
+  const [remaining, setRemaining] = useState<number | null>(null);
+  const [code, setCode] = useState("");
+  const [codes, setCodes] = useState<string[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    getBackupCodesStatus()
+      .then((r) => setRemaining(r.remaining))
+      .catch(() => setRemaining(null));
+  }, []);
+
+  async function handleSubmit(e: FormEvent) {
+    e.preventDefault();
+    setError(null);
+    setSubmitting(true);
+    try {
+      const res = await regenerateBackupCodes(code);
+      setCodes(res.backupCodes);
+      setRemaining(res.backupCodes.length);
+      setCode("");
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "No se pudieron generar los códigos.");
+      setCode("");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <div className="auth-card account-card">
+      <h2 className="account-section-title">Códigos de respaldo</h2>
+      <p className="auth-sub">
+        Sirven para entrar o recuperar tu contraseña si no tienes el teléfono a mano.
+        {remaining !== null && (
+          <>
+            {" "}
+            Te quedan <strong>{remaining}</strong> sin usar.
+          </>
+        )}{" "}
+        Generar códigos nuevos invalida los anteriores.
+      </p>
+
+      {codes ? (
+        <>
+          <p className="form-success">Guarda estos códigos ahora: no se volverán a mostrar.</p>
+          <BackupCodesList codes={codes} email={email} />
+          <button type="button" className="btn btn-ghost btn-block" onClick={() => setCodes(null)}>
+            Listo
+          </button>
+        </>
+      ) : (
+        <form onSubmit={handleSubmit} noValidate>
+          <label className="field">
+            <span>Código del autenticador</span>
+            <input
+              className="code-input"
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              maxLength={6}
+              placeholder="000000"
+              value={code}
+              onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))}
+            />
+          </label>
+
+          {error && (
+            <p className="form-error" role="alert">
+              {error}
+            </p>
+          )}
+
+          <button type="submit" className="btn btn-primary btn-block" disabled={submitting || code.length !== 6}>
+            {submitting ? "Generando…" : "Generar códigos nuevos"}
+          </button>
+        </form>
+      )}
     </div>
   );
 }

@@ -49,6 +49,7 @@ const updateSchema = z.object({
   password: z.string().min(8).optional(),
   role: z.nativeEnum(Role).optional(),
   isActive: z.boolean().optional(),
+  resetMfa: z.boolean().optional(),
 });
 
 usersRouter.patch(

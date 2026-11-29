@@ -1,5 +1,5 @@
 import { FormEvent, useCallback, useEffect, useState } from "react";
-import { Pencil, Plus, Trash2 } from "lucide-react";
+import { Pencil, Plus, ShieldOff, Trash2 } from "lucide-react";
 import { AppHeader } from "../dashboard/components/AppHeader";
 import { ApiError } from "../api/client";
 import { Role } from "../api/types";
@@ -37,6 +37,21 @@ export function UsersPage() {
       reload();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "No se pudo actualizar el usuario.");
+    }
+  }
+
+  async function handleResetMfa(u: ManagedUser) {
+    if (
+      !confirm(
+        `¿Desvincular el autenticador de ${u.email}? Se cerrará su sesión y en su próximo inicio de sesión deberá escanear un código QR nuevo.`
+      )
+    )
+      return;
+    try {
+      await updateUser(u.id, { resetMfa: true });
+      reload();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "No se pudo desvincular el autenticador.");
     }
   }
 
@@ -91,6 +106,7 @@ export function UsersPage() {
                 <th>Correo</th>
                 <th>Rol</th>
                 <th>Estado</th>
+                <th>Autenticador</th>
                 <th>Creado</th>
                 <th aria-label="Acciones" />
               </tr>
@@ -119,6 +135,11 @@ export function UsersPage() {
                       {u.isActive ? "Activo" : "Inactivo"}
                     </button>
                   </td>
+                  <td>
+                    <span className={`pill ${u.mfaEnabled ? "status-found" : "status-not-found"}`}>
+                      {u.mfaEnabled ? "Vinculado" : "Pendiente"}
+                    </span>
+                  </td>
                   <td className="fact-time">{new Date(u.createdAt).toLocaleDateString("es-EC")}</td>
                   <td>
                     <div style={{ display: "flex", gap: 6 }}>
@@ -129,6 +150,15 @@ export function UsersPage() {
                         onClick={() => setFormMode({ mode: "edit", user: u })}
                       >
                         <Pencil size={16} />
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-icon"
+                        disabled={!u.mfaEnabled}
+                        title="Desvincular autenticador (perdió el teléfono)"
+                        onClick={() => handleResetMfa(u)}
+                      >
+                        <ShieldOff size={16} />
                       </button>
                       <button
                         type="button"

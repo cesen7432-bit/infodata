@@ -121,6 +121,10 @@ export interface Vehicle {
   year: string | null;
   color: string | null;
   vehicleType: string | null;
+  cylinderCapacity: string | null;
+  appraisalValue: string | null;
+  lastPaymentYear: string | null;
+  city: string | null;
   source: Source;
   lastSeenAt: string;
 }

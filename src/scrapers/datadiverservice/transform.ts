@@ -169,20 +169,52 @@ export function transformAddresses(contact: RawContact, general: RawGeneral): Ad
   return out.filter((a) => a.address?.trim());
 }
 
-/** /vehicle — placas registradas a nombre de la cédula consultada. */
+/** Texto limpio o null — la fuente manda "" para "sin dato". */
+function text(val: unknown): string | null {
+  if (val === null || val === undefined) return null;
+  const s = String(val).trim();
+  return s ? s : null;
+}
+
+/**
+ * /ds/crm/client/vehicle — placas registradas a nombre de la cédula. Forma real:
+ * { vehicle: [{ carRegistration: "IV188M", brand, model, cylinderCapacity,
+ *   vehicleType: "MOTOCICLETA", yearofPayment: "2025", appraisalValue: "133,07",
+ *   year: "2019", city: "LOJA", ... }] }
+ * Se toleran también los nombres en español del endpoint viejo.
+ */
 export function transformVehicles(vehicleRaw: RawContact): VehicleInput[] {
   const c = unwrap(vehicleRaw);
-  const items = toArray(c.vehicles || c.vehicle || c.data || (Array.isArray(vehicleRaw) ? vehicleRaw : null));
+  const items = toArray(c.vehicle || c.vehicles || c.data || (Array.isArray(vehicleRaw) ? vehicleRaw : null));
 
-  return items.map((v: Record<string, any>) => ({
-    plate: v.plate || v.placa || v.plaque ? normalizePlate(String(v.plate || v.placa || v.plaque)) : null,
-    brand: v.brand || v.marca || null,
-    model: v.model || v.modelo || null,
-    year: v.year ? String(v.year) : v.anio ? String(v.anio) : v.año ? String(v.año) : null,
-    color: v.color || null,
-    vehicleType: v.type || v.tipo || v.vehicleType || null,
-    rawPayload: v,
-  }));
+  const seen = new Set<string>();
+  const out: VehicleInput[] = [];
+  for (const v of items as Record<string, any>[]) {
+    if (!v || typeof v !== "object") continue;
+    const rawPlate = text(v.carRegistration ?? v.plate ?? v.placa ?? v.plaque);
+    const plate = rawPlate ? normalizePlate(rawPlate) : null;
+    const brand = text(v.brand ?? v.marca);
+    const model = text(v.model ?? v.modelo);
+
+    const key = `${plate ?? ""}|${brand ?? ""}|${model ?? ""}`;
+    if (key === "||" || seen.has(key)) continue;
+    seen.add(key);
+
+    out.push({
+      plate,
+      brand,
+      model,
+      year: text(v.year ?? v.anio ?? v.año),
+      color: text(v.color),
+      vehicleType: text(v.vehicleType ?? v.type ?? v.tipo ?? v.subClassName),
+      cylinderCapacity: text(v.cylinderCapacity ?? v.cilindraje),
+      appraisalValue: text(v.appraisalValue ?? v.avaluo),
+      lastPaymentYear: text(v.yearofPayment ?? v.yearOfPayment ?? v.anioPago),
+      city: text(v.city ?? v.canton ?? v.ciudad),
+      rawPayload: v,
+    });
+  }
+  return out;
 }
 
 /** /labournew — historial laboral reportado bajo esa cédula. */

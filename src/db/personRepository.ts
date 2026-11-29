@@ -361,6 +361,10 @@ export async function syncVehicles(personId: string, source: Source, vehicles: V
       year: v.year,
       color: v.color,
       vehicleType: v.vehicleType,
+      cylinderCapacity: v.cylinderCapacity ?? null,
+      appraisalValue: v.appraisalValue ?? null,
+      lastPaymentYear: v.lastPaymentYear ?? null,
+      city: v.city ?? null,
       rawPayload: v.rawPayload as any,
     };
     if (match) {
