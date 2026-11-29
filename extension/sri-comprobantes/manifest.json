@@ -1,11 +1,13 @@
 {
   "manifest_version": 3,
   "name": "InfoData – Comprobantes del SRI",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "description": "Al pulsar Consultar en Comprobantes recibidos de SRI en línea, descarga todos los XML y RIDE y los sube a tu cuenta de InfoData.",
   "permissions": ["storage"],
+  "host_permissions": ["https://srienlinea.sri.gob.ec/*"],
   "background": {
-    "service_worker": "background.js"
+    "service_worker": "background.js",
+    "scripts": ["config.js", "background.js"]
   },
   "action": {
     "default_title": "InfoData – Comprobantes del SRI",
@@ -18,5 +20,11 @@
       "css": ["panel.css"],
       "run_at": "document_idle"
     }
-  ]
+  ],
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "sri-comprobantes@infodata",
+      "strict_min_version": "121.0"
+    }
+  }
 }

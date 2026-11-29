@@ -2,7 +2,11 @@
 // único que conoce el token de sesión (guardado en chrome.storage.local).
 // El popup y el content script le piden cosas por mensajes; la página del
 // SRI nunca ve el token.
-importScripts("config.js");
+//
+// Chrome/Edge lo corren como service worker (carga config.js con
+// importScripts); Firefox como página de fondo, donde config.js ya viene
+// cargado por "background.scripts" del manifest.
+if (typeof importScripts === "function") importScripts("config.js");
 
 const STORE_KEYS = ["baseUrl", "token", "email", "role", "mfaToken"];
 

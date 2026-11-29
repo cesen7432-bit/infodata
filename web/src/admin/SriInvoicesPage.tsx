@@ -1,5 +1,5 @@
 import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
-import { Download, FileArchive, Puzzle, Send } from "lucide-react";
+import { ChevronRight, Download, ExternalLink, FileArchive, Puzzle, Send, ShieldCheck } from "lucide-react";
 import { AppHeader } from "../dashboard/components/AppHeader";
 import { ApiError } from "../api/client";
 import {
@@ -45,68 +45,113 @@ function extensionZipUrl(): string {
   return `${import.meta.env.BASE_URL}api/extension/sri-comprobantes.zip?base=${encodeURIComponent(infodataUrl)}`;
 }
 
+const SRI_URL = "https://srienlinea.sri.gob.ec/sri-en-linea/inicio/NAT";
+
 /**
  * La vía que funciona hoy: el usuario consulta en SRI en línea con su propio
  * navegador (pasa el reCAPTCHA como cualquier persona) y la extensión baja
  * todos los XML/RIDE de la tabla y los sube a esta cuenta: aparecen en
- * "Descargas anteriores" con su .zip.
+ * "Mis descargas" con su .zip.
  */
 function ExtensionCard() {
   return (
-    <section className="extension-card">
-      <div className="extension-card-head">
-        <Puzzle size={22} />
-        <div>
-          <h2>Extensión para Chrome / Edge (recomendado)</h2>
-          <p>
-            Consultas en SRI en línea como siempre y, al pulsar <strong>Consultar</strong>, la extensión descarga todos
-            los XML y RIDE y los sube a tu cuenta: aparecen aquí abajo, en <em>Descargas anteriores</em>, con su .zip
-            organizado por fecha de emisión. Tu contraseña del SRI no sale de tu navegador.
-          </p>
+    <section className="ext-hero">
+      <div className="ext-hero-top">
+        <div className="ext-hero-icon">
+          <Puzzle size={22} />
         </div>
-        <a className="btn btn-primary" href={extensionZipUrl()} download>
-          <Download size={16} /> Descargar extensión
-        </a>
+        <div className="ext-hero-text">
+          <h2>Extensión InfoData para Chrome, Edge y Firefox</h2>
+          <p>Consultas en SRI en línea como siempre y los comprobantes llegan solos a tu cuenta.</p>
+        </div>
+        <div className="ext-hero-actions">
+          <a className="btn btn-primary" href={extensionZipUrl()} download>
+            <Download size={16} /> Descargar extensión
+          </a>
+          <a className="btn btn-ghost" href={SRI_URL} target="_blank" rel="noreferrer">
+            Abrir SRI en línea <ExternalLink size={14} />
+          </a>
+        </div>
       </div>
 
-      <div className="extension-steps">
-        <div>
-          <h3>Instalación (una sola vez)</h3>
-          <ol>
-            <li>Descarga la extensión y descomprime el .zip en una carpeta que no vayas a borrar.</li>
-            <li>
-              Abre <code>chrome://extensions</code> (en Edge: <code>edge://extensions</code>).
-            </li>
-            <li>
-              Activa el <strong>Modo de desarrollador</strong>.
-            </li>
-            <li>
-              Pulsa <strong>Cargar descomprimida</strong> y elige la carpeta <code>infodata-sri-comprobantes</code>.
-            </li>
-            <li>
-              Pulsa el ícono de la extensión (la pieza de rompecabezas → InfoData) e{" "}
-              <strong>inicia sesión con tu cuenta de InfoData</strong> y el código del autenticador.
-            </li>
-          </ol>
+      <ol className="ext-flow">
+        <li>
+          <span className="ext-flow-num">1</span>
+          <div>
+            <strong>Instala la extensión</strong>
+            <span>Una sola vez por computadora.</span>
+          </div>
+        </li>
+        <li>
+          <span className="ext-flow-num">2</span>
+          <div>
+            <strong>Inicia sesión en InfoData</strong>
+            <span>Desde el ícono de la extensión, con tu código del autenticador.</span>
+          </div>
+        </li>
+        <li>
+          <span className="ext-flow-num">3</span>
+          <div>
+            <strong>Pulsa «Consultar» en el SRI</strong>
+            <span>Se descargan los XML y RIDE de todas las páginas y aparecen abajo.</span>
+          </div>
+        </li>
+      </ol>
+
+      <details className="ext-details">
+        <summary>Cómo instalarla y dónde consultar</summary>
+        <div className="ext-details-grid">
+          <div>
+            <h3>Instalación en Chrome / Edge</h3>
+            <ol>
+              <li>Descarga la extensión y descomprime el .zip en una carpeta que no vayas a borrar.</li>
+              <li>
+                Abre <code>chrome://extensions</code> o <code>edge://extensions</code>.
+              </li>
+              <li>
+                Activa el <strong>Modo de desarrollador</strong>.
+              </li>
+              <li>
+                Pulsa <strong>Cargar descomprimida</strong> y elige la carpeta <code>infodata-sri-comprobantes</code>.
+              </li>
+              <li>Fija la extensión en la barra (ícono de rompecabezas) para tenerla a mano.</li>
+            </ol>
+            <h3 className="ext-subtitle">En Firefox</h3>
+            <ol>
+              <li>
+                Abre <code>about:debugging#/runtime/this-firefox</code>.
+              </li>
+              <li>
+                Pulsa <strong>Cargar complemento temporal…</strong> y elige el archivo <code>manifest.json</code> de la
+                carpeta.
+              </li>
+              <li>
+                Si Firefox lo pide, permite el acceso a <code>srienlinea.sri.gob.ec</code>.
+              </li>
+            </ol>
+            <p className="extension-note">
+              Firefox quita los complementos temporales al cerrarse: hay que volver a cargarla cada vez que lo abres.
+            </p>
+          </div>
+          <div>
+            <h3>En SRI en línea</h3>
+            <p className="ext-path">
+              Facturación electrónica <ChevronRight size={13} /> Producción <ChevronRight size={13} /> Consultas{" "}
+              <ChevronRight size={13} /> Comprobantes electrónicos recibidos
+            </p>
+            <ul>
+              <li>
+                Elige año, mes, día <strong>Todos</strong> y el tipo de comprobante, y pulsa <strong>Consultar</strong>.
+              </li>
+              <li>El avance se ve en el panel de InfoData, abajo a la izquierda de la página del SRI.</li>
+              <li>Cada consulta queda como una descarga separada en tu cuenta.</li>
+            </ul>
+            <p className="ext-privacy">
+              <ShieldCheck size={14} /> Tu contraseña del SRI no sale de tu navegador: a InfoData solo llegan los archivos.
+            </p>
+          </div>
         </div>
-        <div>
-          <h3>Uso</h3>
-          <ol>
-            <li>
-              En SRI en línea entra a <em>Facturación electrónica → Producción → Consultas → Comprobantes electrónicos
-              recibidos</em>.
-            </li>
-            <li>
-              Elige el período (día <strong>Todos</strong> para el mes completo) y pulsa <strong>Consultar</strong>.
-            </li>
-            <li>
-              La extensión detecta los resultados, recorre todas las páginas y sube cada comprobante. El avance se ve
-              en el panel de InfoData (abajo a la izquierda) y aquí mismo.
-            </li>
-            <li>Repite con otro mes o tipo de comprobante si lo necesitas: cada consulta queda como una descarga.</li>
-          </ol>
-        </div>
-      </div>
+      </details>
     </section>
   );
 }
@@ -132,16 +177,20 @@ export function SriInvoicesPage() {
     return () => clearInterval(id);
   }, [reloadJobs]);
 
+  // Abre sola la descarga más reciente para que se vea su avance.
+  useEffect(() => {
+    if (!selectedJobId && jobs && jobs.length > 0) setSelectedJobId(jobs[0].id);
+  }, [jobs, selectedJobId]);
+
   return (
     <div className="app-shell">
       <AppHeader />
 
       <main className="app-main">
         <h1 className="page-title">Comprobantes del SRI</h1>
-        <p style={{ color: "var(--ink-soft)", fontSize: "0.9rem", marginBottom: 20 }}>
-          Descarga los comprobantes electrónicos recibidos por un RUC (XML + RIDE), organizados en un .zip por
-          fecha de emisión. Requiere las credenciales de <strong>SRI en línea</strong> de ese RUC — no se guardan,
-          se usan una sola vez para esta descarga.
+        <p className="page-lead">
+          Descarga los comprobantes electrónicos recibidos (XML + RIDE) y guárdalos en tu cuenta, organizados en un
+          .zip por fecha de emisión.
         </p>
 
         {error && (
@@ -152,46 +201,75 @@ export function SriInvoicesPage() {
 
         <ExtensionCard />
 
-        <h3 className="bulk-subheading">Descarga automática desde el servidor</h3>
-        <p className="extension-note">
-          Actualmente el SRI rechaza esta vía con su verificación reCAPTCHA (&quot;Captcha incorrecta&quot;). Usa la
-          extensión de arriba hasta que eso cambie.
-        </p>
-
-        <NewJobForm onCreated={(jobId) => { setSelectedJobId(jobId); reloadJobs(); }} />
-
-        <div className="bulk-layout">
-          <div className="bulk-jobs-list">
-            <h3 className="bulk-subheading">Descargas anteriores</h3>
-            {jobs?.length === 0 && <p className="section-empty">Todavía no se ha pedido ninguna descarga.</p>}
-            <ul className="bulk-job-items">
-              {jobs?.map((job) => (
-                <li key={job.id}>
-                  <button
-                    type="button"
-                    className={`bulk-job-item${selectedJobId === job.id ? " is-active" : ""}`}
-                    onClick={() => setSelectedJobId(job.id)}
-                  >
-                    <span className="bulk-job-item-id">{job.ruc}</span>
-                    <span className="bulk-job-item-tags">
-                      <span className={`pill ${STATUS_CLASS[job.status]}`}>{STATUS_LABEL[job.status]}</span>
-                      {job.origin === "EXTENSION" && <span className="pill pill-origin">Extensión</span>}
-                    </span>
-                    <span className="fact-time">{new Date(job.createdAt).toLocaleString("es-EC")}</span>
-                  </button>
-                </li>
-              ))}
-            </ul>
+        <section className="sri-downloads">
+          <div className="sri-downloads-head">
+            <h2>Mis descargas</h2>
+            <span className="fact-time">Se actualiza automáticamente</span>
           </div>
 
-          <div className="bulk-job-detail-wrap">
-            {selectedJobId ? (
-              <JobDetailPanel jobId={selectedJobId} onSettled={reloadJobs} />
-            ) : (
-              <p className="section-empty">Elegí una descarga de la lista, o pedí una nueva, para ver su progreso acá.</p>
-            )}
-          </div>
-        </div>
+          {jobs?.length === 0 ? (
+            <div className="sri-empty">
+              <FileArchive size={28} />
+              <p>
+                Todavía no hay descargas. Instala la extensión y pulsa <strong>Consultar</strong> en SRI en línea: la
+                descarga aparecerá aquí.
+              </p>
+            </div>
+          ) : (
+            <div className="bulk-layout">
+              <div className="bulk-jobs-list">
+                <ul className="bulk-job-items">
+                  {jobs?.map((job) => (
+                    <li key={job.id}>
+                      <button
+                        type="button"
+                        className={`bulk-job-item${selectedJobId === job.id ? " is-active" : ""}`}
+                        onClick={() => setSelectedJobId(job.id)}
+                      >
+                        <span className="bulk-job-item-id">{job.ruc}</span>
+                        <span className="sri-job-period">
+                          {periodLabel(job.periodFromYear, job.periodFromMonth)}
+                          {(job.periodFromYear !== job.periodToYear || job.periodFromMonth !== job.periodToMonth) &&
+                            ` — ${periodLabel(job.periodToYear, job.periodToMonth)}`}
+                        </span>
+                        <span className="bulk-job-item-tags">
+                          <span className={`pill ${STATUS_CLASS[job.status]}`}>{STATUS_LABEL[job.status]}</span>
+                          {job.origin === "EXTENSION" && <span className="pill pill-origin">Extensión</span>}
+                        </span>
+                        <span className="fact-time">{new Date(job.createdAt).toLocaleString("es-EC")}</span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+
+              <div className="bulk-job-detail-wrap">
+                {selectedJobId ? (
+                  <JobDetailPanel jobId={selectedJobId} onSettled={reloadJobs} />
+                ) : (
+                  <p className="section-empty">Elige una descarga de la lista para ver su detalle.</p>
+                )}
+              </div>
+            </div>
+          )}
+        </section>
+
+        <details className="sri-legacy">
+          <summary>
+            <span>Descarga automática desde el servidor</span>
+            <span className="pill status-error">No disponible por ahora</span>
+          </summary>
+          <p className="extension-note">
+            El SRI rechaza esta vía con su verificación reCAPTCHA (&quot;Captcha incorrecta&quot;). Requiere la
+            contraseña de SRI en línea del RUC; no se guarda, se usa una sola vez. Usa la extensión hasta que eso cambie.
+          </p>
+          <NewJobForm
+            onCreated={(jobId) => {
+              setSelectedJobId(jobId);
+              reloadJobs();
+            }}
+          />
+        </details>
       </main>
     </div>
   );
@@ -223,11 +301,11 @@ function NewJobForm({ onCreated }: { onCreated: (jobId: string) => void }) {
     setError(null);
 
     if (!ruc.trim() || !password) {
-      setError("Ingresá el RUC y la contraseña de SRI en línea.");
+      setError("Ingresa el RUC y la contraseña de SRI en línea.");
       return;
     }
     if (documentType === null) {
-      setError("Elegí un tipo de comprobante.");
+      setError("Elige un tipo de comprobante.");
       return;
     }
     if (fromYear > toYear || (fromYear === toYear && fromMonth > toMonth)) {
@@ -433,7 +511,9 @@ function JobDetailPanel({ jobId, onSettled }: { jobId: string; onSettled: () => 
       </div>
 
       <p className="fact-meta">
-        Período: {periodLabel(job.periodFromYear, job.periodFromMonth)} — {periodLabel(job.periodToYear, job.periodToMonth)}
+        Período: {periodLabel(job.periodFromYear, job.periodFromMonth)}
+        {(job.periodFromYear !== job.periodToYear || job.periodFromMonth !== job.periodToMonth) &&
+          ` — ${periodLabel(job.periodToYear, job.periodToMonth)}`}
         {" · "}
         {job.origin === "EXTENSION" ? "Subido desde la extensión" : "Descargado por el servidor"}
       </p>

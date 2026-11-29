@@ -248,7 +248,11 @@
     for (const [k, v] of new FormData(form)) if (typeof v === "string") params.append(k, v);
     params.set(linkId, linkId);
 
-    const res = await fetch(form.action, {
+    // En Firefox el fetch del content script sale con el origen de la
+    // extensión; `content.fetch` lo hace como la propia página del SRI (con
+    // su sesión), igual que en Chrome/Edge.
+    const pageFetch = typeof content !== "undefined" && content.fetch ? content.fetch.bind(content) : fetch;
+    const res = await pageFetch(form.action, {
       method: "POST",
       credentials: "include",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
