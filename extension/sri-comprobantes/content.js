@@ -259,7 +259,12 @@
       body: params.toString(),
     });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const data = new Uint8Array(await res.arrayBuffer());
+    // En Firefox, el ArrayBuffer que devuelve `content.fetch` pertenece a la
+    // página y el content script no puede leerlo ("Permission denied to
+    // access property constructor"). Un Blob sí cruza sin problema, y
+    // convertirlo con un Response propio deja los bytes en nuestro lado.
+    const blob = await res.blob();
+    const data = new Uint8Array(await new Response(blob).arrayBuffer());
     const head = new TextDecoder().decode(data.slice(0, 300)).trimStart().toLowerCase();
     if (head.startsWith("<!doctype html") || head.startsWith("<html")) {
       throw new Error("el SRI devolvió una página en vez del archivo (¿sesión del SRI expirada?)");
@@ -389,6 +394,7 @@
           setStatus(`Página ${pageNum} · comprobante ${i + 1} de ${rows.length} · ${done.length} subido(s) a InfoData…`);
 
           const folder = folderFor(row.fecha);
+          let uploaded = 0;
           for (const [kind, linkId] of [["xml", row.xmlLinkId], ["pdf", row.pdfLinkId]]) {
             if (!linkId) continue;
             let data;
@@ -400,21 +406,32 @@
             }
             // Un error al subir (sesión de InfoData vencida, servidor caído) corta todo.
             await call("uploadFile", { jobId, path: `${folder}/${row.clave}.${kind}`, b64: toBase64(data), found: seen.size });
+            uploaded++;
             await sleep(DELAY_BETWEEN_FILES_MS);
           }
-          done.push({ ...row, folder });
+          // Solo cuenta como subido si llegó al menos uno de sus archivos.
+          if (uploaded) done.push({ ...row, folder });
+
+          // Si los primeros comprobantes fallan todos, no tiene sentido seguir con el resto.
+          if (seen.size >= 3 && done.length === 0) {
+            throw new Error(`no se pudo descargar ningún archivo del SRI (${errors[0] || "error desconocido"})`);
+          }
         }
         if (cancelRequested) break;
         if (!(await goToNextPage())) break;
       }
 
-      if (done.length) {
-        await call("uploadFile", { jobId, path: "resumen.csv", b64: toBase64(summaryCsv(done)), found: seen.size });
+      if (!done.length) {
+        throw new Error(
+          errors.length ? `no se pudo descargar ningún archivo del SRI (${errors[0]})` : "no había comprobantes para descargar"
+        );
       }
+
+      await call("uploadFile", { jobId, path: "resumen.csv", b64: toBase64(summaryCsv(done)), found: seen.size });
       await call("completeJob", { jobId, totalFound: seen.size, failedFiles: errors.length, stoppedByUser: cancelRequested });
       setProgress(1, 1);
       setStatus(
-        `${cancelRequested ? "Detenido" : "Listo"}: ${done.length} comprobante(s) subido(s) a tu cuenta de InfoData. ` +
+        `${cancelRequested ? "Detenido" : "Listo"}: ${done.length} de ${seen.size} comprobante(s) subido(s) a tu cuenta de InfoData. ` +
           `El .zip ya está en "Comprobantes del SRI". Puedes consultar otro período.`
       );
       openBtn.hidden = false;
