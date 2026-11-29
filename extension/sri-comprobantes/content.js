@@ -248,29 +248,44 @@
     for (const [k, v] of new FormData(form)) if (typeof v === "string") params.append(k, v);
     params.set(linkId, linkId);
 
-    const init = {
-      method: "POST",
-      credentials: "include",
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body: params.toString(),
-    };
-    let res;
-    if (typeof content !== "undefined" && content.fetch && typeof cloneInto === "function") {
-      // Firefox: el fetch del content script sale con el origen de la
-      // extensión; `content.fetch` lo hace como la propia página del SRI (con
-      // su sesión). Las opciones hay que copiarlas al lado de la página con
-      // cloneInto: si no, la página no puede leerlas ("Permission denied to
-      // access property constructor").
-      res = await content.fetch(form.action, cloneInto(init, content));
+    const body = params.toString();
+    let blob;
+    if (typeof content !== "undefined" && content.XMLHttpRequest) {
+      // Firefox: el fetch/XHR propio del content script sale con el origen de
+      // la extensión; para que la petición salga como la página del SRI (con
+      // su sesión) hay que usar los objetos de la página (`content.*`). No se
+      // usa `content.fetch`: devuelve una promesa de la página y hacerle
+      // `await` desde aquí falla con "Permission denied to access property
+      // constructor". XMLHttpRequest trabaja con eventos, sin promesas, y la
+      // respuesta llega como Blob (objeto del DOM), que sí se puede leer.
+      blob = await new Promise((resolve, reject) => {
+        const xhr = new content.XMLHttpRequest();
+        xhr.open("POST", form.action);
+        xhr.setRequestHeader("Content-Type", "application/x-www-form-urlencoded");
+        xhr.responseType = "blob";
+        xhr.withCredentials = true;
+        xhr.addEventListener("load", () => {
+          if (xhr.status >= 200 && xhr.status < 300) resolve(xhr.response);
+          else reject(new Error(`HTTP ${xhr.status}`));
+        });
+        xhr.addEventListener("error", () => reject(new Error("error de red al pedir el archivo al SRI")));
+        xhr.addEventListener("timeout", () => reject(new Error("el SRI tardó demasiado en responder")));
+        xhr.timeout = 60000;
+        xhr.send(body);
+      });
     } else {
-      res = await fetch(form.action, init);
+      // Chrome / Edge: el fetch del content script ya sale como la página.
+      const res = await fetch(form.action, {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body,
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      blob = await res.blob();
     }
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    // En Firefox, el ArrayBuffer que devuelve `content.fetch` pertenece a la
-    // página y el content script no puede leerlo ("Permission denied to
-    // access property constructor"). Un Blob sí cruza sin problema, y
-    // convertirlo con un Response propio deja los bytes en nuestro lado.
-    const blob = await res.blob();
+    // Se copian los bytes con un Response propio para que queden del lado de
+    // la extensión (en Firefox el Blob viene de la página).
     const data = new Uint8Array(await new Response(blob).arrayBuffer());
     const head = new TextDecoder().decode(data.slice(0, 300)).trimStart().toLowerCase();
     if (head.startsWith("<!doctype html") || head.startsWith("<html")) {

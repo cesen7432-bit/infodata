@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "InfoData – Comprobantes del SRI",
-  "version": "2.1.2",
+  "version": "2.1.3",
   "description": "Al pulsar Consultar en Comprobantes recibidos de SRI en línea, descarga todos los XML y RIDE y los sube a tu cuenta de InfoData.",
   "permissions": ["storage"],
   "host_permissions": ["https://srienlinea.sri.gob.ec/*"],
