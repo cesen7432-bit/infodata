@@ -248,16 +248,23 @@
     for (const [k, v] of new FormData(form)) if (typeof v === "string") params.append(k, v);
     params.set(linkId, linkId);
 
-    // En Firefox el fetch del content script sale con el origen de la
-    // extensión; `content.fetch` lo hace como la propia página del SRI (con
-    // su sesión), igual que en Chrome/Edge.
-    const pageFetch = typeof content !== "undefined" && content.fetch ? content.fetch.bind(content) : fetch;
-    const res = await pageFetch(form.action, {
+    const init = {
       method: "POST",
       credentials: "include",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
       body: params.toString(),
-    });
+    };
+    let res;
+    if (typeof content !== "undefined" && content.fetch && typeof cloneInto === "function") {
+      // Firefox: el fetch del content script sale con el origen de la
+      // extensión; `content.fetch` lo hace como la propia página del SRI (con
+      // su sesión). Las opciones hay que copiarlas al lado de la página con
+      // cloneInto: si no, la página no puede leerlas ("Permission denied to
+      // access property constructor").
+      res = await content.fetch(form.action, cloneInto(init, content));
+    } else {
+      res = await fetch(form.action, init);
+    }
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     // En Firefox, el ArrayBuffer que devuelve `content.fetch` pertenece a la
     // página y el content script no puede leerlo ("Permission denied to
@@ -325,6 +332,8 @@
 
   async function onConsultarClicked() {
     if (running || waiting) return;
+    // Si el clic llega antes de que termine la consulta inicial de la sesión, se verifica ahora.
+    if (!loggedIn) await refreshLogin();
     if (!loggedIn) {
       setStatus("No se subirá nada: inicia sesión en InfoData desde el ícono de la extensión y vuelve a pulsar \"Consultar\".");
       return;
@@ -455,15 +464,28 @@
   });
 
   // ── Montaje ───────────────────────────────────────────────────────
-  // Solo aparece en la pantalla de comprobantes recibidos (la que tiene la tabla).
+  // Solo aparece en la pantalla de comprobantes recibidos. Antes de la
+  // primera consulta la tabla todavía no existe, así que basta con el
+  // formulario de búsqueda (año/mes/tipo) — si se esperara a la tabla, el
+  // primer "Consultar" llegaba antes de saber si hay sesión de InfoData y se
+  // ignoraba (había que pulsar dos veces).
+
+  function isRecibidosPage() {
+    if (!document.getElementById(FORM_ID)) return false;
+    if (tableBody()) return true;
+    const f = readFilters();
+    return /recibidos/i.test(location.pathname) || (f.year > 0 && f.month > 0);
+  }
 
   function mountWhenReady() {
-    if (document.getElementById(FORM_ID) && tableBody() && !panel.isConnected) {
+    if (!panel.isConnected && isRecibidosPage()) {
       document.body.appendChild(panel);
       refreshLogin();
     }
   }
 
+  // El estado de la sesión se conoce desde el arranque, no solo al montar el panel.
+  refreshLogin();
   mountWhenReady();
   let scheduled = false;
   new MutationObserver(() => {
