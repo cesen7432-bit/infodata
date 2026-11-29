@@ -1,9 +1,11 @@
 import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
-import { ChevronRight, Download, ExternalLink, FileArchive, Puzzle, Send, ShieldCheck } from "lucide-react";
+import { ChevronRight, Download, ExternalLink, FileArchive, Puzzle, Send, ShieldCheck, Trash2 } from "lucide-react";
 import { AppHeader } from "../dashboard/components/AppHeader";
 import { ApiError } from "../api/client";
 import {
   createSriInvoiceJob,
+  deleteFailedSriInvoiceJobs,
+  deleteSriInvoiceJob,
   downloadSriInvoiceZip,
   DocumentTypeOption,
   getSriInvoiceJob,
@@ -177,10 +179,33 @@ export function SriInvoicesPage() {
     return () => clearInterval(id);
   }, [reloadJobs]);
 
-  // Abre sola la descarga más reciente para que se vea su avance.
+  // Abre sola la descarga más reciente para que se vea su avance (y otra si se borró la abierta).
   useEffect(() => {
-    if (!selectedJobId && jobs && jobs.length > 0) setSelectedJobId(jobs[0].id);
+    if (!jobs) return;
+    if (!selectedJobId || !jobs.some((j) => j.id === selectedJobId)) setSelectedJobId(jobs[0]?.id ?? null);
   }, [jobs, selectedJobId]);
+
+  const failedCount = jobs?.filter((j) => j.status === "FAILED").length ?? 0;
+
+  async function handleDelete(job: SriInvoiceJobSummary) {
+    if (!confirm(`¿Eliminar la descarga de ${periodLabel(job.periodFromYear, job.periodFromMonth)} (${job.ruc})? También se borra su .zip.`)) return;
+    try {
+      await deleteSriInvoiceJob(job.id);
+      setJobs((prev) => prev?.filter((j) => j.id !== job.id) ?? prev);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "No se pudo eliminar la descarga.");
+    }
+  }
+
+  async function handleDeleteFailed() {
+    if (!confirm(`¿Eliminar las ${failedCount} descargas fallidas del historial?`)) return;
+    try {
+      await deleteFailedSriInvoiceJobs();
+      setJobs((prev) => prev?.filter((j) => j.status !== "FAILED") ?? prev);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "No se pudieron eliminar las descargas fallidas.");
+    }
+  }
 
   return (
     <div className="app-shell">
@@ -205,6 +230,11 @@ export function SriInvoicesPage() {
           <div className="sri-downloads-head">
             <h2>Mis descargas</h2>
             <span className="fact-time">Se actualiza automáticamente</span>
+            {failedCount > 0 && (
+              <button type="button" className="btn btn-ghost btn-small sri-clear-failed" onClick={handleDeleteFailed}>
+                <Trash2 size={14} /> Eliminar fallidas ({failedCount})
+              </button>
+            )}
           </div>
 
           {jobs?.length === 0 ? (
@@ -217,26 +247,35 @@ export function SriInvoicesPage() {
             </div>
           ) : (
             <div className="bulk-layout">
-              <div className="bulk-jobs-list">
-                <ul className="bulk-job-items">
+              <div className="bulk-jobs-list sri-job-list-wrap">
+                <ul className="sri-job-list">
                   {jobs?.map((job) => (
-                    <li key={job.id}>
-                      <button
-                        type="button"
-                        className={`bulk-job-item${selectedJobId === job.id ? " is-active" : ""}`}
-                        onClick={() => setSelectedJobId(job.id)}
-                      >
-                        <span className="bulk-job-item-id">{job.ruc}</span>
-                        <span className="sri-job-period">
-                          {periodLabel(job.periodFromYear, job.periodFromMonth)}
-                          {(job.periodFromYear !== job.periodToYear || job.periodFromMonth !== job.periodToMonth) &&
-                            ` — ${periodLabel(job.periodToYear, job.periodToMonth)}`}
-                        </span>
-                        <span className="bulk-job-item-tags">
+                    <li key={job.id} className={`sri-job-row${selectedJobId === job.id ? " is-active" : ""}`}>
+                      <button type="button" className="sri-job-item" onClick={() => setSelectedJobId(job.id)}>
+                        <span className="sri-job-line">
+                          <strong>
+                            {periodLabel(job.periodFromYear, job.periodFromMonth)}
+                            {(job.periodFromYear !== job.periodToYear || job.periodFromMonth !== job.periodToMonth) &&
+                              ` — ${periodLabel(job.periodToYear, job.periodToMonth)}`}
+                          </strong>
                           <span className={`pill ${STATUS_CLASS[job.status]}`}>{STATUS_LABEL[job.status]}</span>
                           {job.origin === "EXTENSION" && <span className="pill pill-origin">Extensión</span>}
                         </span>
-                        <span className="fact-time">{new Date(job.createdAt).toLocaleString("es-EC")}</span>
+                        <span className="sri-job-meta">
+                          <span className="sri-job-ruc">{job.ruc}</span>
+                          {" · "}
+                          {new Date(job.createdAt).toLocaleString("es-EC", { dateStyle: "short", timeStyle: "short" })}
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        className="sri-job-delete"
+                        title={job.status === "RUNNING" ? "No se puede eliminar mientras está en curso" : "Eliminar descarga"}
+                        aria-label="Eliminar descarga"
+                        disabled={job.status === "RUNNING"}
+                        onClick={() => handleDelete(job)}
+                      >
+                        <Trash2 size={15} />
                       </button>
                     </li>
                   ))}

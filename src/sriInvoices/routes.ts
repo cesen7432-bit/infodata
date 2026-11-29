@@ -5,7 +5,14 @@ import { z } from "zod";
 import { Role } from "@prisma/client";
 import { requireAuth, requireRole } from "../auth/auth.middleware";
 import { asyncHandler } from "../lib/asyncHandler";
-import { createSriInvoiceJob, getSriInvoiceJob, listSriInvoiceJobs } from "./service";
+import {
+  createSriInvoiceJob,
+  deleteFailedSriInvoiceJobs,
+  deleteSriInvoiceJob,
+  getSriInvoiceJob,
+  JobInProgressError,
+  listSriInvoiceJobs,
+} from "./service";
 import { DOCUMENT_TYPES, isDocumentTypeCode } from "./types";
 import { expireStaleExtensionJobs, extensionJobsRouter } from "./extensionJobs";
 
@@ -70,6 +77,35 @@ sriInvoicesRouter.get(
   asyncHandler(async (req, res) => {
     await expireStaleExtensionJobs(req.user!.id);
     res.json(await listSriInvoiceJobs(req.user!.id));
+  })
+);
+
+/** Limpia el historial: borra todas las descargas fallidas del usuario. */
+sriInvoicesRouter.delete(
+  "/fallidas",
+  asyncHandler(async (req, res) => {
+    res.json({ deleted: await deleteFailedSriInvoiceJobs(req.user!.id) });
+  })
+);
+
+/** Elimina una descarga del historial (y su .zip). */
+sriInvoicesRouter.delete(
+  "/:jobId",
+  asyncHandler(async (req, res) => {
+    try {
+      const deleted = await deleteSriInvoiceJob(req.params.jobId, req.user!.id);
+      if (!deleted) {
+        res.status(404).json({ error: "Descarga no encontrada" });
+        return;
+      }
+      res.status(204).end();
+    } catch (err) {
+      if (err instanceof JobInProgressError) {
+        res.status(409).json({ error: "La descarga todavía está en curso; espera a que termine para eliminarla." });
+        return;
+      }
+      throw err;
+    }
   })
 );
 

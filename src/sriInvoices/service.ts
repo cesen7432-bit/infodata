@@ -1,4 +1,7 @@
+import path from "path";
+import fs from "fs/promises";
 import { prisma } from "../db/prisma";
+import { env } from "../config/env";
 import { logger } from "../lib/logger";
 import { enqueueSriInvoiceJob } from "../queue/sriInvoiceQueue";
 import { DocumentTypeCode, Period } from "./types";
@@ -72,4 +75,38 @@ export async function listSriInvoiceJobs(requestedById: string) {
       completedAt: true,
     },
   });
+}
+
+/** Borra el .zip y la carpeta de trabajo de un job (si existen). */
+async function removeJobFiles(job: { id: string; resultFilePath: string | null }): Promise<void> {
+  if (job.resultFilePath) await fs.rm(job.resultFilePath, { force: true }).catch(() => {});
+  await fs.rm(path.join(env.SRI_INVOICES_STORAGE_DIR, "_work", job.id), { recursive: true, force: true }).catch(() => {});
+}
+
+export class JobInProgressError extends Error {}
+
+/**
+ * Elimina una descarga del historial junto con su .zip. No se permite
+ * mientras está "En curso": el worker o la extensión siguen escribiendo en ella.
+ */
+export async function deleteSriInvoiceJob(jobId: string, requestedById: string): Promise<boolean> {
+  const job = await prisma.sriInvoiceJob.findUnique({ where: { id: jobId } });
+  if (!job || job.requestedById !== requestedById) return false;
+  if (job.status === "RUNNING") throw new JobInProgressError();
+
+  await prisma.sriInvoiceJob.delete({ where: { id: job.id } });
+  await removeJobFiles(job);
+  return true;
+}
+
+/** Limpia de una vez todas las descargas fallidas del usuario. */
+export async function deleteFailedSriInvoiceJobs(requestedById: string): Promise<number> {
+  const jobs = await prisma.sriInvoiceJob.findMany({
+    where: { requestedById, status: "FAILED" },
+    select: { id: true, resultFilePath: true },
+  });
+  if (jobs.length === 0) return 0;
+  await prisma.sriInvoiceJob.deleteMany({ where: { id: { in: jobs.map((j) => j.id) } } });
+  await Promise.all(jobs.map(removeJobFiles));
+  return jobs.length;
 }

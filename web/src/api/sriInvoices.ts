@@ -37,6 +37,15 @@ export function getSriInvoiceJob(jobId: string) {
   return api.get<SriInvoiceJobSummary>(`/admin/sri-invoices/${jobId}`);
 }
 
+export function deleteSriInvoiceJob(jobId: string) {
+  return api.del<void>(`/admin/sri-invoices/${jobId}`);
+}
+
+/** Borra todas las descargas fallidas del usuario. */
+export function deleteFailedSriInvoiceJobs() {
+  return api.del<{ deleted: number }>("/admin/sri-invoices/fallidas");
+}
+
 export function createSriInvoiceJob(params: {
   ruc: string;
   password: string;

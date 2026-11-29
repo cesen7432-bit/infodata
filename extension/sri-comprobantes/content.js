@@ -241,6 +241,22 @@
   // responde con el archivo. Se hace el mismo POST con fetch para tenerlo en
   // memoria y subirlo, en vez de que el navegador lo guarde en Descargas.
 
+  /**
+   * Copia los bytes a un Uint8Array propio del content script. En Firefox los
+   * objetos del DOM (Response, FileReader...) son los de la página, así que el
+   * ArrayBuffer que devuelven pertenece a la página: leer sus índices funciona,
+   * pero métodos como `.slice()`/`.subarray()` consultan su `constructor` y
+   * Firefox lo bloquea ("Permission denied to access property constructor").
+   * Una copia índice por índice deja datos 100 % nuestros. En Chrome/Edge es
+   * solo una copia más (archivos de pocos KB).
+   */
+  function ownBytes(buffer) {
+    const view = new Uint8Array(buffer);
+    const out = new Uint8Array(view.length);
+    for (let i = 0; i < view.length; i++) out[i] = view[i];
+    return out;
+  }
+
   async function fetchLinkFile(linkId) {
     const form = document.getElementById(FORM_ID);
     if (!form) throw new Error("no se encontró el formulario");
@@ -284,9 +300,7 @@
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       blob = await res.blob();
     }
-    // Se copian los bytes con un Response propio para que queden del lado de
-    // la extensión (en Firefox el Blob viene de la página).
-    const data = new Uint8Array(await new Response(blob).arrayBuffer());
+    const data = ownBytes(await new Response(blob).arrayBuffer());
     const head = new TextDecoder().decode(data.slice(0, 300)).trimStart().toLowerCase();
     if (head.startsWith("<!doctype html") || head.startsWith("<html")) {
       throw new Error("el SRI devolvió una página en vez del archivo (¿sesión del SRI expirada?)");
