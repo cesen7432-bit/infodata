@@ -59,6 +59,15 @@ const schema = z.object({
     .default("https://srienlinea.sri.gob.ec/tuportal-internet/accederAplicacion.jspa?redireccion=57&idGrupo=55"),
   SRI_INVOICES_STORAGE_DIR: z.string().default("./data/sri-invoices"),
   QUEUE_CONCURRENCY_SRI_INVOICES: z.coerce.number().default(1),
+  // Navegador visible para la descarga de comprobantes (independiente de
+  // HEADLESS, que sigue rigiendo a los demás scrapers). El "Consultar" de
+  // comprobantes recibidos pasa por reCAPTCHA v3, que puntúa muy bajo a un
+  // Chromium headless ("Captcha incorrecta"). En Docker el worker corre bajo
+  // xvfb-run (pantalla virtual), así que "false" funciona sin monitor.
+  SRI_INVOICES_HEADLESS: z
+    .string()
+    .default("false")
+    .transform((v) => v !== "false"),
 
   HEADLESS: z
     .string()

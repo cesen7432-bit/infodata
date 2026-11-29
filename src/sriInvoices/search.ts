@@ -243,14 +243,28 @@ async function readPageMessages(page: Page): Promise<string> {
     .catch(() => "");
 }
 
+const rand = (min: number, max: number) => min + Math.random() * (max - min);
+
 /**
- * El botón "Consultar" ahora pasa por reCAPTCHA (invisible / v3: el ícono
- * abajo a la derecha). Se hace un clic real con el mouse sobre el botón
- * visible — el propio script de la página ejecuta el reCAPTCHA y luego el
- * postback. No se intenta saltar ni resolver el captcha.
+ * reCAPTCHA v3 puntúa la sesión por su comportamiento (movimiento del mouse,
+ * scroll, tiempo en la página). Un robot que entra y pulsa "Consultar" en el
+ * mismo milisegundo, sin ningún evento de mouse, saca la nota mínima. Esto
+ * solo imita el uso normal de la página: no resuelve ni salta el captcha.
  */
-async function clickConsultar(page: Page): Promise<void> {
-  const tagged = await page.evaluate(() => {
+async function behaveLikeAUser(page: Page): Promise<void> {
+  const { width, height } = page.viewport() ?? { width: 1366, height: 768 };
+  for (let i = 0; i < 4; i++) {
+    await page.mouse.move(rand(100, width - 100), rand(100, height - 100), { steps: Math.round(rand(8, 20)) });
+    await sleep(rand(200, 600));
+  }
+  await page.mouse.wheel({ deltaY: rand(80, 200) });
+  await sleep(rand(400, 900));
+  await page.mouse.wheel({ deltaY: -rand(80, 200) });
+  await sleep(rand(800, 1500));
+}
+
+async function tagConsultarButton(page: Page): Promise<boolean> {
+  return page.evaluate(() => {
     const candidates = Array.from(document.querySelectorAll("button, input[type=button], input[type=submit], a"));
     const el = candidates.find((c) => {
       const text = ((c as HTMLInputElement).value || c.textContent || "").trim();
@@ -260,24 +274,65 @@ async function clickConsultar(page: Page): Promise<void> {
     el.setAttribute("data-eu-consultar", "1");
     return true;
   });
+}
 
-  if (!tagged) {
+/** Mueve el mouse hasta el botón en varios pasos y hace clic en un punto no exactamente centrado. */
+async function humanClick(page: Page, selector: string): Promise<void> {
+  const el = await page.$(selector);
+  const box = await el?.boundingBox();
+  if (!el || !box) {
+    await page.click(selector);
+    return;
+  }
+  await el.evaluate((n) => n.scrollIntoView({ block: "center" }));
+  const fresh = (await el.boundingBox()) ?? box;
+  const x = fresh.x + fresh.width * rand(0.3, 0.7);
+  const y = fresh.y + fresh.height * rand(0.3, 0.7);
+  await page.mouse.move(x, y, { steps: Math.round(rand(15, 30)) });
+  await sleep(rand(150, 400));
+  await page.mouse.down();
+  await sleep(rand(60, 140));
+  await page.mouse.up();
+}
+
+const CONSULTAR_MAX_ATTEMPTS = 3;
+
+/**
+ * El botón "Consultar" pasa por reCAPTCHA v3 (invisible: el ícono abajo a la
+ * derecha). El propio script de la página pide el token al hacer clic; si
+ * Google le da una nota baja, el SRI responde "Captcha incorrecta". Cada
+ * clic pide un token nuevo, así que se reintenta un par de veces con pausas
+ * crecientes antes de rendirse.
+ */
+async function clickConsultar(page: Page): Promise<void> {
+  if (!(await tagConsultarButton(page))) {
     throw new SriInvoicesFlowError('No se encontró el botón "Consultar" en el formulario de comprobantes recibidos.');
   }
 
-  await page.click("[data-eu-consultar]");
-  await waitForAjax(page);
-  // El reCAPTCHA agrega su propio tiempo antes del postback.
-  await sleep(2500);
-  await waitForAjax(page);
+  let lastMessages = "";
+  for (let attempt = 1; attempt <= CONSULTAR_MAX_ATTEMPTS; attempt++) {
+    await behaveLikeAUser(page);
+    // El botón puede haberse re-renderizado tras un intento anterior.
+    await tagConsultarButton(page);
+    await humanClick(page, "[data-eu-consultar]");
 
-  const messages = await readPageMessages(page);
-  if (messages) logger.info("[sri-invoices] mensajes tras Consultar", { messages });
-  if (/captcha/i.test(messages)) {
-    throw new SriInvoicesFlowError(
-      `El SRI rechazó la verificación reCAPTCHA al consultar ("${messages}"). Suele pasar tras varias consultas seguidas o con el navegador en modo oculto (HEADLESS=true).`
-    );
+    await waitForAjax(page);
+    // El reCAPTCHA agrega su propio tiempo antes del postback.
+    await sleep(2500);
+    await waitForAjax(page);
+
+    lastMessages = await readPageMessages(page);
+    if (lastMessages) logger.info("[sri-invoices] mensajes tras Consultar", { attempt, messages: lastMessages });
+    if (!/captcha/i.test(lastMessages)) return;
+
+    logger.warn("[sri-invoices] reCAPTCHA rechazado, reintentando", { attempt });
+    await sleep(attempt * rand(4000, 7000));
   }
+
+  throw new SriInvoicesFlowError(
+    `El SRI rechazó la verificación reCAPTCHA al consultar ("${lastMessages}") tras ${CONSULTAR_MAX_ATTEMPTS} intentos. ` +
+      `Espera un rato antes de volver a intentar; si persiste, revisa que el worker corra con navegador visible (SRI_INVOICES_HEADLESS=false bajo xvfb-run).`
+  );
 }
 
 // ── Resultados ──────────────────────────────────────────────────────

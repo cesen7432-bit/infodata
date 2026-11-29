@@ -79,7 +79,10 @@ services:
       SRI_INVOICES_STORAGE_DIR: /app/data/sri-invoices
     volumes:
       - sri_invoices_data:/app/data/sri-invoices
-    command: node dist/workers/index.js
+    # xvfb-run da una pantalla virtual para que la descarga de comprobantes
+    # del SRI use un navegador visible (SRI_INVOICES_HEADLESS=false): el
+    # reCAPTCHA v3 de "Consultar" rechaza a Chromium en modo headless.
+    command: xvfb-run -a --server-args="-screen 0 1366x768x24" node dist/workers/index.js
     depends_on:
       postgres:
         condition: service_healthy

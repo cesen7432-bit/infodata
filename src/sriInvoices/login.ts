@@ -22,24 +22,34 @@ export class SriInvoicesAuthError extends Error {}
  */
 export async function loginToSriEnLinea(ruc: string, password: string): Promise<{ browser: Browser; page: Page }> {
   const browser = await puppeteer.launch({
-    headless: env.HEADLESS,
+    // Ver SRI_INVOICES_HEADLESS en config/env.ts: el reCAPTCHA v3 del botón
+    // Consultar rechaza casi siempre a un Chromium headless.
+    headless: env.SRI_INVOICES_HEADLESS,
     executablePath: env.PUPPETEER_EXECUTABLE_PATH,
-    args: ["--no-sandbox", "--disable-setuid-sandbox", "--disable-dev-shm-usage", "--disable-gpu"],
+    defaultViewport: { width: 1366, height: 768 },
+    args: [
+      "--no-sandbox",
+      "--disable-setuid-sandbox",
+      "--disable-dev-shm-usage",
+      "--window-size=1366,768",
+      "--lang=es-EC",
+    ],
   });
 
   try {
     const page = await browser.newPage();
     page.setDefaultNavigationTimeout(45000);
     page.setDefaultTimeout(45000);
-    // El viewport (800x600) y el user-agent por defecto de Chromium delatan
-    // headless — algunos filtros del SRI parecen distinguir esa sesión de
-    // una real y le niegan el SSO a la app JSF de comprobantes recibidos
-    // (aunque el login inicial contra Keycloak sí funcione). Mismo user-agent
-    // que ya usa scrapers/ant/browser.ts.
-    await page.setUserAgent(
-      "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0.0.0 Safari/537.36"
-    );
-    await page.setViewport({ width: 1366, height: 768 });
+    await page.setExtraHTTPHeaders({ "Accept-Language": "es-EC,es;q=0.9" });
+
+    // Antes se forzaba un user-agent de "Chrome 129 en Windows" sobre un
+    // Chromium de Linux: esa contradicción (UA vs navigator.platform, versión,
+    // client hints) es justo lo que reCAPTCHA v3 castiga. Ahora se usa el UA
+    // real del navegador, y solo en headless se le quita el "HeadlessChrome".
+    const realUa = await browser.userAgent();
+    if (realUa.includes("HeadlessChrome")) {
+      await page.setUserAgent(realUa.replace("HeadlessChrome", "Chrome"));
+    }
 
     logger.info("[sri-invoices] navegando a login...");
     await page.goto(buildAuthUrl(), { waitUntil: "networkidle2" });
