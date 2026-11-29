@@ -68,6 +68,11 @@ const schema = z.object({
     .string()
     .default("false")
     .transform((v) => v !== "false"),
+  // Proxy de salida SOLO para la descarga de comprobantes (p. ej. tinyproxy
+  // en una Raspberry de la oficina, alcanzable por la VPN): el SRI/Google ven
+  // la IP de la oficina en vez de la del VPS, que reCAPTCHA v3 puntúa como
+  // centro de datos. Formato: http://10.8.0.2:8888 — vacío = salida directa.
+  SRI_INVOICES_PROXY_URL: z.string().default(""),
 
   HEADLESS: z
     .string()

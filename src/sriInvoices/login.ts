@@ -33,6 +33,8 @@ export async function loginToSriEnLinea(ruc: string, password: string): Promise<
       "--disable-dev-shm-usage",
       "--window-size=1366,768",
       "--lang=es-EC",
+      // Ver SRI_INVOICES_PROXY_URL en config/env.ts: salir por la IP de la oficina.
+      ...(env.SRI_INVOICES_PROXY_URL ? [`--proxy-server=${env.SRI_INVOICES_PROXY_URL}`] : []),
     ],
   });
 
@@ -51,8 +53,23 @@ export async function loginToSriEnLinea(ruc: string, password: string): Promise<
       await page.setUserAgent(realUa.replace("HeadlessChrome", "Chrome"));
     }
 
-    logger.info("[sri-invoices] navegando a login...");
-    await page.goto(buildAuthUrl(), { waitUntil: "networkidle2" });
+    logger.info("[sri-invoices] navegando a login...", {
+      headless: env.SRI_INVOICES_HEADLESS,
+      display: process.env.DISPLAY ?? null,
+      proxy: env.SRI_INVOICES_PROXY_URL || null,
+      userAgent: await browser.userAgent(),
+    });
+    try {
+      await page.goto(buildAuthUrl(), { waitUntil: "networkidle2" });
+    } catch (err) {
+      const msg = (err as Error).message;
+      if (env.SRI_INVOICES_PROXY_URL && /ERR_PROXY|ERR_TUNNEL|ERR_CONNECTION_REFUSED|ERR_CONNECTION_TIMED_OUT/.test(msg)) {
+        throw new Error(
+          `No se pudo conectar al SRI a través del proxy de la oficina (${env.SRI_INVOICES_PROXY_URL}): revisa que la VPN y tinyproxy de la Raspberry estén activos. Detalle: ${msg}`
+        );
+      }
+      throw err;
+    }
     await submitCredentials(page, ruc, password);
 
     const title = await page.title().catch(() => "?");

@@ -331,7 +331,7 @@ async function clickConsultar(page: Page): Promise<void> {
 
   throw new SriInvoicesFlowError(
     `El SRI rechazó la verificación reCAPTCHA al consultar ("${lastMessages}") tras ${CONSULTAR_MAX_ATTEMPTS} intentos. ` +
-      `Espera un rato antes de volver a intentar; si persiste, revisa que el worker corra con navegador visible (SRI_INVOICES_HEADLESS=false bajo xvfb-run).`
+      `Espera un rato antes de volver a intentar; si persiste, el SRI probablemente está desconfiando de la IP del servidor.`
   );
 }
 
